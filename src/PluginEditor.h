@@ -56,6 +56,7 @@ public:
     double shownAt = -10.0;
     void touch(int p);
     void programMenu(juce::Rectangle<int> screen);
+    void gestureMenu(int lane, juce::Component &at);
     void writeDialog();
     void dice();
     void stepProgram(int d);

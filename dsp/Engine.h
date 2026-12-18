@@ -58,6 +58,18 @@ public:
     int looperState() const { return loopState; }          /* 0 off, 1 armed, 2 recording, 3 looping */
     int looperNotes() const { return loopN; }
 
+    /* HARMONIC DRAW: a voice's partial h (0 = the fundamental) to a level (0..255); the mode (0 off, 1 on: the drawing
+     * starts from what the sliders make, 2: the drawing again from the sliders) */
+    void drawSet(int v, int h, int level);
+    void drawMode(int v, int op);
+    /* GESTURE: a lane's command (G_*) and its state for the panel */
+    enum GestOp { G_REC, G_PLAY, G_CLEAR, G_LEN, G_DEPTH, G_DEST };
+    void gesture(int lane, int op, int val);
+    int gestureState(int l) const;                         /* 0 empty, 1 armed, 2 recording, 3 playing, 4 stopped */
+    float gesturePhase(int l) const { return l >= 0 && l < NGEST ? gPhase[l] : 0.0f; }
+    /* BOUNCE: the hits a ball made (a counter, for the panel's flash) */
+    int ballHits(int b) const { return b >= 0 && b < NBALL ? ball[b].hits : 0; }
+
     /* the template's sequencer calls (STABLO9000 has none) */
     void seqPlay(bool) {}
     void seqRecord(bool) {}
@@ -107,6 +119,8 @@ private:
         float xf = 1.0f;               /* crossfade into the next (1: done) */
         uint32_t key = 0xffffffffu;
         int sinceBuild = 1 << 20;
+        float spark = 0.0f;            /* BOUNCE's SPARK: one partial flashing in, falling */
+        int sparkH = 0;
     };
     Voice V[NOSC];
     Program prog;
@@ -133,9 +147,33 @@ private:
     /* PHYSICS */
     struct Ball {
         float x = 125.0f, y = 125.0f, bx = 125.0f, by = 125.0f, vx = 0.0f, vy = 0.0f, t = 0.0f;
+        long long cx = 0, cy = 0;      /* SYNC: the walls crossed so far */
+        bool synced = false;
+        int hits = 0;
     };
     Ball ball[NBALL];
     void physics(float dt);
+    void motion(float dt);             /* the balls, the gestures, BOUNCE's decays: also when nothing plays */
+
+    /* the beat clock (the host's when it plays, else free at the tempo) */
+    double clock = 0.0;
+    bool hostPlaying = false;
+
+    /* BOUNCE */
+    uint32_t rnd = 0x9e3779b9u;
+    float rand01() { rnd = rnd * 1664525u + 1013904223u; return (float)(rnd >> 8) * (1.0f / 16777216.0f); }
+    void bounce(int b);
+    bool morphJumped = false;
+    float morphJump = 0.0f;
+    int hitsThisTick = 0;
+
+    /* GESTURE */
+    int gRun[NGEST] = {};              /* 0 idle, 1 armed, 2 recording */
+    double gRecBeats[NGEST] = {}, gStartClock[NGEST] = {};
+    int gLast[NGEST] = {};
+    float gPhase[NGEST] = {};
+    void gestures(float dt);
+    void gestureFinish(int l);
 
     /* the MIDI loop */
     struct LoopEv {

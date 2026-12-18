@@ -15,6 +15,7 @@ static inline float secOf(float v) { return 0.001f * std::pow(10000.0f, clampf(v
 static inline float coefOf(float sec, float sr) { return 1.0f - std::exp(-1.0f / std::max(1.0f, sec * sr)); }
 /* each voice's location: voices 2 and 5 on A, 1 and 3 on B, 4 and 6 on C (the manual) */
 static const int LOC_OF[NVOICE] = {1, 0, 1, 2, 0, 2};
+static void levels(float odd, float even, int m, float tilt, float *amp, int n, bool mult, bool oddWave);
 
 Engine::Engine()
 {
@@ -72,12 +73,30 @@ void Engine::setProgram(const Program &p)
     prog = p;
     for (int i = 0; i < NPARAM; i++)
         pv[i] = p.p[i];
+    for (int l = 0; l < NGEST; l++)
+        gRun[l] = 0;
+    morphJumped = false;
 }
 
 void Engine::setParam(int p, int v)
 {
     if (p < 0 || p >= NPARAM)
         return;
+    /* GESTURE: an armed lane starts with the first move of its knob (or of any, when it has none) */
+    if (v != pv[p]) {
+        int d = destOf(p);
+        if (d >= 0)
+            for (int l = 0; l < NGEST; l++)
+                if (gRun[l] == 1 && (prog.seq.gDest[l] == 0 || prog.seq.gDest[l] == d + 1)) {
+                    prog.seq.gDest[l] = (uint8_t)(d + 1);
+                    prog.seq.gHave[l] = prog.seq.gPlay[l] = 0;
+                    gRun[l] = 2;
+                    gRecBeats[l] = 0.0;
+                    gStartClock[l] = clock;
+                    gLast[l] = -1;
+                    break;
+                }
+    }
     pv[p] = v;
     prog.p[p] = (int16_t)v;
 }
@@ -90,6 +109,153 @@ void Engine::captureMorph(int which)
         for (int k = 0; k < 6; k++)
             prog.seq.morph[which][v][k] = (int16_t)pv[vp(v, k)];
     prog.seq.have[which] = 1;
+}
+
+/* ------------------------------------------------------------------ HARMONIC DRAW --- */
+void Engine::drawSet(int v, int h, int level)
+{
+    if (v < 0 || v >= NVOICE || h < 0 || h >= NDRAW)
+        return;
+    prog.seq.draw[v][h] = (uint8_t)std::clamp(level, 0, 255);
+}
+
+void Engine::drawMode(int v, int op)
+{
+    if (v < 0 || v >= NVOICE)
+        return;
+    if (op == 0) {
+        prog.seq.drawOn[v] = 0;
+        return;
+    }
+    bool blank = true;
+    for (int h = 0; h < NDRAW; h++)
+        blank = blank && prog.seq.draw[v][h] == 0;
+    if (op == 2 || blank) {
+        /* start from what the sliders make (the level drawn is the square root: the bars move evenly in loudness) */
+        float a[NDRAW + 1];
+        levels(eff[v][VP_ODD] / 127.0f, eff[v][VP_EVEN] / 127.0f, std::min(partialsOf((int)std::lround(eff[v][VP_PART])), NDRAW), eff[v][VP_TILT],
+               a, NDRAW + 1, false, true);
+        for (int h = 0; h < NDRAW; h++)
+            prog.seq.draw[v][h] = (uint8_t)std::lround(255.0f * std::sqrt(clampf(a[h + 1], 0.0f, 1.0f)));
+    }
+    prog.seq.drawOn[v] = 1;
+}
+
+/* the drawn partials over the sliders' (the fundamental and the first 47 harmonics) */
+static void applyDraw(const uint8_t *d, int lim, float *amp, int n, bool mult, bool oddWave)
+{
+    for (int k = 1; k <= NDRAW && k <= lim && k < n; k++) {
+        bool isOdd = k & 1;
+        float a = (float)d[k - 1] / 255.0f;
+        amp[k] = (k > 1 && mult && isOdd != oddWave) ? 0.0f : a * a;
+    }
+}
+
+/* ------------------------------------------------------------------ GESTURE --- */
+void Engine::gesture(int l, int op, int val)
+{
+    if (l < 0 || l >= NGEST)
+        return;
+    SeqData &q = prog.seq;
+    switch (op) {
+    case G_REC:
+        if (gRun[l] == 0)
+            gRun[l] = 1;
+        else if (gRun[l] == 1)
+            gRun[l] = 0;
+        else
+            gestureFinish(l);
+        break;
+    case G_PLAY:
+        if (q.gHave[l] && gRun[l] == 0)
+            q.gPlay[l] = q.gPlay[l] ? 0 : 1;
+        break;
+    case G_CLEAR:
+        gRun[l] = 0;
+        q.gHave[l] = q.gPlay[l] = 0;
+        q.gDest[l] = 0;
+        std::memset(q.gCurve[l], 0, sizeof q.gCurve[l]);
+        break;
+    case G_LEN:
+        if (gRun[l] != 2 && val >= 0 && val < NGLEN)
+            q.gLen[l] = (uint8_t)val;
+        break;
+    case G_DEPTH:
+        q.gAtten[l] = (uint8_t)(127 - std::clamp(val, 0, 127));
+        break;
+    case G_DEST:
+        if (gRun[l] != 2 && val >= 0 && val <= NDEST)
+            q.gDest[l] = (uint8_t)val;
+        break;
+    default: break;
+    }
+}
+
+int Engine::gestureState(int l) const
+{
+    if (l < 0 || l >= NGEST)
+        return 0;
+    if (gRun[l])
+        return gRun[l];
+    if (!prog.seq.gHave[l])
+        return 0;
+    return prog.seq.gPlay[l] ? 3 : 4;
+}
+
+void Engine::gestureFinish(int l)
+{
+    SeqData &q = prog.seq;
+    int p = destParam(q.gDest[l] - 1);
+    if (p >= 0 && gLast[l] >= 0) {
+        int16_t last = q.gCurve[l][gLast[l]];
+        for (int i = gLast[l] + 1; i < GPTS; i++)
+            q.gCurve[l][i] = last;
+        float len = GEST_BEATS[q.gLen[l] % NGLEN];
+        double f = gStartClock[l] / len;
+        q.gOfs[l] = (uint8_t)((int)std::floor((f - std::floor(f)) * 256.0) & 255);
+        q.gHave[l] = q.gPlay[l] = 1;
+    }
+    gRun[l] = 0;
+}
+
+void Engine::gestures(float dt)
+{
+    SeqData &q = prog.seq;
+    for (int l = 0; l < NGEST; l++) {
+        int p = destParam(q.gDest[l] - 1);
+        float len = GEST_BEATS[q.gLen[l] % NGLEN];
+        if (gRun[l] == 2) {
+            gRecBeats[l] += (double)dt * bpm / 60.0;
+            if (p < 0) {
+                gRun[l] = 0;
+                continue;
+            }
+            int idx = std::min(GPTS - 1, (int)(gRecBeats[l] / len * GPTS));
+            float lo = (float)PARAMS[p].lo, span = (float)(PARAMS[p].hi - PARAMS[p].lo);
+            auto val = (int16_t)std::lround(clampf(((float)pv[p] - lo) / std::max(span, 1.0f), 0.0f, 1.0f) * 32767.0f);
+            for (int i = gLast[l] + 1; i <= idx; i++)
+                q.gCurve[l][i] = val;
+            gLast[l] = std::max(gLast[l], idx);
+            gPhase[l] = (float)std::min(1.0, gRecBeats[l] / len);
+            if (gRecBeats[l] >= len)
+                gestureFinish(l);
+            continue;
+        }
+        if (!q.gHave[l] || !q.gPlay[l] || p < 0) {
+            gPhase[l] = 0.0f;
+            continue;
+        }
+        double f = clock / len - (double)q.gOfs[l] / 256.0;
+        float ph = (float)(f - std::floor(f));
+        gPhase[l] = ph;
+        float fi = ph * (float)GPTS;
+        int i0 = (int)fi % GPTS, i1 = (i0 + 1) % GPTS;
+        float t = fi - std::floor(fi);
+        float x = ((float)q.gCurve[l][i0] + ((float)q.gCurve[l][i1] - (float)q.gCurve[l][i0]) * t) / 32767.0f;
+        float val = (float)PARAMS[p].lo + x * (float)(PARAMS[p].hi - PARAMS[p].lo);
+        float depth = (float)(127 - q.gAtten[l]) / 127.0f;
+        mod[p] += (val - (float)pv[p]) * depth;
+    }
 }
 
 /* ------------------------------------------------------------------ the tables --- */
@@ -135,6 +301,15 @@ uint32_t Engine::spectrumKey(int idx, const Voice &v) const
     mix(pv[vp(idx, VP_MULT)]);
     mix((int)std::lround(v.pressC * 32.0f));
     mix((int)std::lround(v.slideC * 32.0f));
+    if (prog.seq.drawOn[idx]) {
+        mix(1000);
+        for (int k = 0; k < NDRAW; k++)
+            mix(prog.seq.draw[idx][k]);
+    }
+    if (v.spark > 0.02f) {
+        mix(v.sparkH);
+        mix((int)std::lround(v.spark * 24.0f));
+    }
     return h;
 }
 
@@ -162,17 +337,31 @@ void Engine::buildTable(Voice &v, int idx, std::vector<float> &out)
     float odd = eff[idx][VP_ODD] / 127.0f + v.pressC * 0.5f, even = eff[idx][VP_EVEN] / 127.0f + v.slideC * 0.5f;
     float tilt = eff[idx][VP_TILT];
     bool mult = pv[vp(idx, VP_MULT)] != 0;
+    const bool drawn = prog.seq.drawOn[idx] != 0;
+    const int lim = partialLimit(v);
+    if (drawn)
+        m = std::max(m, std::min(NDRAW, lim));
+    const bool spark = v.spark > 0.02f && v.sparkH <= lim;
+    auto shape = [&](bool oddWave) {
+        levels(odd, even, m, tilt, amp, TBL / 2, mult, oddWave);
+        if (drawn)
+            applyDraw(prog.seq.draw[idx], lim, amp, TBL / 2, mult, oddWave);
+        if (spark && (!mult || (bool)(v.sparkH & 1) == oddWave)) {
+            amp[v.sparkH] += 0.8f * v.spark;
+            m = std::max(m, v.sparkH);
+        }
+    };
     float *o = out.data();
     if (!mult) {
-        levels(odd, even, m, tilt, amp, TBL / 2, false, true);
+        shape(true);
         fillWave(amp, m + 1, o);
     } else {
         /* four-quadrant: the odd wave (fundamental + odd) times the even wave (fundamental + even) */
         static thread_local std::vector<float> w2;
         w2.resize(TBL);
-        levels(odd, even, m, tilt, amp, TBL / 2, true, true);
+        shape(true);
         fillWave(amp, m + 1, o);
-        levels(odd, even, m, tilt, amp, TBL / 2, true, false);
+        shape(false);
         fillWave(amp, m + 1, w2.data());
         for (int i = 0; i < TBL; i++)
             o[i] *= w2[(size_t)i];
@@ -205,6 +394,8 @@ void Engine::spectrum(int idx, float *amp, int n) const
     int m = std::min(partialsOf((int)std::lround(eff[idx][VP_PART])), n - 1);
     std::vector<float> a((size_t)n);
     levels(eff[idx][VP_ODD] / 127.0f, eff[idx][VP_EVEN] / 127.0f, m, eff[idx][VP_TILT], a.data(), n, false, true);
+    if (prog.seq.drawOn[idx])
+        applyDraw(prog.seq.draw[idx], n - 1, a.data(), n, false, true);
     for (int k = 0; k < n; k++)
         amp[k] = a[(size_t)k];
 }
@@ -359,10 +550,13 @@ void Engine::panic()
     limG = 1.0f;
 }
 
-void Engine::host(bool, double, double b, bool)
+void Engine::host(bool playing, double ppq, double b, bool)
 {
     if (b > 20.0 && b < 999.0)
         bpm = (float)b;
+    hostPlaying = playing;
+    if (playing)
+        clock = ppq;   /* (the gestures and SYNC follow the host's bar) */
 }
 
 int Engine::voicesSounding() const
@@ -471,36 +665,61 @@ static float waveOf(int w, float ph)
 
 void Engine::physics(float dt)
 {
-    std::memset(mod, 0, sizeof mod);
     if (!pv[P_PHYS_ON])
         return;
     float speed = 6.0f + 300.0f * std::pow((float)pv[P_PHYS_SPEED] / 127.0f, 1.5f);   /* units a second */
+    const bool sync = pv[P_PHYS_SYNC] != 0, bnc = pv[P_BOUNCE] != 0;
+    /* SYNC: the balls run on the beat; SPEED picks the time a crossing takes (4 bars .. 1/16) */
+    static const float DIV[7] = {16.0f, 8.0f, 4.0f, 2.0f, 1.0f, 0.5f, 0.25f};
+    static const float OFX[NBALL] = {0.0f, 0.5f, 0.25f, 0.75f, 0.125f}, OFY[NBALL] = {0.25f, 0.0f, 0.75f, 0.5f, 0.625f};
+    static const float YR[NBALL] = {2.0f, 1.0f, 2.0f, 4.0f, 1.0f};
+    const float div = DIV[std::min(6, pv[P_PHYS_SPEED] * 7 / 128)];
+    if (sync)
+        speed = 250.0f / std::max(0.01f, div * 60.0f / bpm);   /* (the wave offsets keep their pace) */
     for (int b = 0; b < NBALL; b++) {
         if (!pv[bp(b, BP_RUN)])
             continue;
         Ball &B = ball[b];
         B.t += dt;
-        /* the base motion: bouncing in the square (its own position without the wave offsets) */
-        if (pv[bp(b, BP_MAG)]) {
-            /* the magnet: a pull toward its point, weaker as the ball comes near */
-            float mx = (float)pv[bp(b, BP_MX)] / 127.0f * 250.0f, my = (float)pv[bp(b, BP_MY)] / 127.0f * 250.0f;
-            float k = (float)pv[bp(b, BP_MSTR)] / 127.0f * 0.06f;
-            B.vx += (mx - B.bx) * k * dt * 10.0f;
-            B.vy += (my - B.by) * k * dt * 10.0f;
-            float n = std::sqrt(B.vx * B.vx + B.vy * B.vy);
-            if (n > 2.5f) {
-                B.vx *= 2.5f / n;
-                B.vy *= 2.5f / n;
+        bool hit = false;
+        if (sync) {
+            /* a triangle in each axis, its corners on the beat grid */
+            double px = clock / div + OFX[b], py = clock / (div * YR[b]) + OFY[b];
+            long long cx = (long long)std::floor(px), cy = (long long)std::floor(py);
+            if (B.synced && (cx != B.cx || cy != B.cy))
+                hit = true;
+            B.cx = cx;
+            B.cy = cy;
+            B.synced = true;
+            float fx = (float)(px - (double)cx), fy = (float)(py - (double)cy);
+            B.bx = 250.0f * ((cx & 1) ? 1.0f - fx : fx);
+            B.by = 250.0f * ((cy & 1) ? 1.0f - fy : fy);
+        } else {
+            B.synced = false;
+            /* the base motion: bouncing in the square (its own position without the wave offsets) */
+            if (pv[bp(b, BP_MAG)]) {
+                /* the magnet: a pull toward its point, weaker as the ball comes near */
+                float mx = (float)pv[bp(b, BP_MX)] / 127.0f * 250.0f, my = (float)pv[bp(b, BP_MY)] / 127.0f * 250.0f;
+                float k = (float)pv[bp(b, BP_MSTR)] / 127.0f * 0.06f;
+                B.vx += (mx - B.bx) * k * dt * 10.0f;
+                B.vy += (my - B.by) * k * dt * 10.0f;
+                float n = std::sqrt(B.vx * B.vx + B.vy * B.vy);
+                if (n > 2.5f) {
+                    B.vx *= 2.5f / n;
+                    B.vy *= 2.5f / n;
+                }
             }
+            B.bx += B.vx * speed * dt;
+            B.by += B.vy * speed * dt;
+            if (B.bx < 0.0f) { B.bx = -B.bx; B.vx = std::fabs(B.vx); hit = true; }
+            if (B.bx > 250.0f) { B.bx = 500.0f - B.bx; B.vx = -std::fabs(B.vx); hit = true; }
+            if (B.by < 0.0f) { B.by = -B.by; B.vy = std::fabs(B.vy); hit = true; }
+            if (B.by > 250.0f) { B.by = 500.0f - B.by; B.vy = -std::fabs(B.vy); hit = true; }
+            B.bx = clampf(B.bx, 0.0f, 250.0f);
+            B.by = clampf(B.by, 0.0f, 250.0f);
         }
-        B.bx += B.vx * speed * dt;
-        B.by += B.vy * speed * dt;
-        if (B.bx < 0.0f) { B.bx = -B.bx; B.vx = std::fabs(B.vx); }
-        if (B.bx > 250.0f) { B.bx = 500.0f - B.bx; B.vx = -std::fabs(B.vx); }
-        if (B.by < 0.0f) { B.by = -B.by; B.vy = std::fabs(B.vy); }
-        if (B.by > 250.0f) { B.by = 500.0f - B.by; B.vy = -std::fabs(B.vy); }
-        B.bx = clampf(B.bx, 0.0f, 250.0f);
-        B.by = clampf(B.by, 0.0f, 250.0f);
+        if (hit && bnc)
+            bounce(b);
         /* the wave offsets on top */
         float ax = (float)pv[bp(b, BP_XA)] / 127.0f * 4.0f, fxq = (float)pv[bp(b, BP_XF)] / 127.0f * 4.0f;
         float ay = (float)pv[bp(b, BP_YA)] / 127.0f * 4.0f, fyq = (float)pv[bp(b, BP_YF)] / 127.0f * 4.0f;
@@ -518,12 +737,79 @@ void Engine::physics(float dt)
             mod[p] += n * (float)pv[bp(b, BP_DEPTH)] / 127.0f * range * 0.5f;
         }
     }
+    /* BOUNCE (free running): the balls also hit each other, equal masses, elastic */
+    if (bnc && !sync)
+        for (int a = 0; a < NBALL; a++)
+            for (int c = a + 1; c < NBALL; c++) {
+                if (!pv[bp(a, BP_RUN)] || !pv[bp(c, BP_RUN)])
+                    continue;
+                Ball &A = ball[a], &C = ball[c];
+                float dx = C.bx - A.bx, dy = C.by - A.by, d2 = dx * dx + dy * dy;
+                if (d2 > 14.0f * 14.0f || d2 < 1e-6f)
+                    continue;
+                float d = std::sqrt(d2), nx = dx / d, ny = dy / d;
+                float rel = (A.vx - C.vx) * nx + (A.vy - C.vy) * ny;
+                if (rel <= 0.0f)
+                    continue;   /* (already parting) */
+                A.vx -= rel * nx;
+                A.vy -= rel * ny;
+                C.vx += rel * nx;
+                C.vy += rel * ny;
+                bounce(a);
+                bounce(c);
+            }
+}
+
+/* a ball hit something: the envelopes start again, the morph jumps, or one partial flashes */
+void Engine::bounce(int b)
+{
+    ball[b].hits++;
+    if (hitsThisTick++ > 0)
+        return;   /* (one event a tick, however many hit) */
+    const int act = pv[P_BOUNCE_ACT];
+    if (act == BA_ENV || act == BA_ALL)
+        for (auto &v : V)
+            if (v.gate && v.stage) {
+                v.stage = 1;
+                v.cycT = 0.0f;
+            }
+    if (act == BA_MORPH || act == BA_ALL) {
+        morphJump = rand01() * 127.0f;
+        morphJumped = true;
+    }
+    if (act == BA_SPARK || act == BA_ALL) {
+        int on[NOSC], n = 0;
+        for (int i = 0; i < NOSC; i++)
+            if (V[i].stage)
+                on[n++] = i;
+        if (n) {
+            Voice &v = V[on[(int)(rand01() * (float)n) % n]];
+            v.sparkH = 2 + (int)(rand01() * 30.0f);
+            v.spark = 1.0f;
+        }
+    }
+}
+
+void Engine::motion(float dt)
+{
+    std::memset(mod, 0, sizeof mod);
+    hitsThisTick = 0;
+    clock += (double)dt * bpm / 60.0;   /* (set again to the host's bar at every block while it plays) */
+    physics(dt);
+    if (!pv[P_BOUNCE])
+        morphJumped = false;
+    if (morphJumped)
+        mod[P_MORPH] += morphJump - (float)pv[P_MORPH];
+    float fall = std::exp(-dt / 0.25f);
+    for (auto &v : V)
+        v.spark = v.spark > 0.02f ? v.spark * fall : 0.0f;
+    gestures(dt);
 }
 
 /* ------------------------------------------------------------------ control rate --- */
 void Engine::control()
 {
-    physics((float)CH / sr);
+    motion((float)CH / sr);
     /* the morph: between the two captured states, the wheel on top */
     bool morph = pv[P_MORPH_ON] && prog.seq.have[0] && prog.seq.have[1];
     float m = clampf(((float)pv[P_MORPH] + mod[P_MORPH]) / 127.0f + wheel, 0.0f, 1.0f);
@@ -735,7 +1021,7 @@ void Engine::render(float *L, float *R, int n)
         bool idle = voicesSounding() == 0 && meterLvl < 2e-5f && std::fabs(mixS - (pv[P_DSP_ON] ? core.mix : 0.0f)) < 0.002f;
         if (idle) {
             /* nothing plays: no work (the balls still move, the meter falls) */
-            physics((float)k / sr);
+            motion((float)k / sr);
             std::memset(L, 0, sizeof(float) * (size_t)k);
             std::memset(R, 0, sizeof(float) * (size_t)k);
         } else

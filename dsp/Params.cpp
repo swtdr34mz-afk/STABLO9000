@@ -51,6 +51,17 @@ static void makeDest()
     }
     destReady = true;
 }
+int destOf(int p)
+{
+    for (int d = 0; d < NDEST; d++)
+        if (destParam(d) == p)
+            return d;
+    return -1;
+}
+const float GEST_BEATS[NGLEN] = {4.0f, 8.0f, 16.0f, 1.0f, 2.0f};
+const char *const GEST_LEN_NAME[NGLEN] = {"1 BAR", "2 BAR", "4 BAR", "1/4", "1/2"};
+static const char *const BACT[NBACT] = {"Envelope", "Morph", "Spark", "All"};
+
 int destParam(int d)
 {
     if (d < 0 || d >= NDEST)
@@ -110,6 +121,7 @@ const ParamDef PARAMS[NPARAM] = {
     BALL(1, 0, 32, 48, 64), BALL(2, 6, 40, 24, 20), BALL(3, 12, 20, 56, 90), BALL(4, 18, 52, 36, 40), BALL(5, 24, 28, 44, 110),
     T("pnl_volume", "Volume", 100), T("velocity", "Velocity", 64), N("pb_range", "Bend Range", 0, 24, 2),
     T("glide", "Glide", 0),
+    B("bounce", "Bounce", 0), C("bounce_act", "Bounce Action", NBACT, BA_ENV, BACT), B("phys_sync", "Physics Sync", 0),
 };
 
 int partialsOf(int v)

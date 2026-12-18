@@ -22,6 +22,8 @@ enum Algo { AL_DORCRINX, AL_TULIPS, AL_LORAXAGON, AL_PERELMAN, AL_GORBACHEV, AL_
 /* a ball's own parameters */
 enum BallParam { BP_RUN, BP_DEST, BP_DEPTH, BP_XW, BP_XA, BP_XF, BP_XP, BP_YW, BP_YA, BP_YF, BP_YP, BP_MAG, BP_MSTR, BP_MX, BP_MY, NBP };
 enum BallWave { BW_SINE, BW_SQUARE, BW_TRI, NBWAVE };
+/* BOUNCE: what a ball's hit (a wall, another ball) does */
+enum BounceAct { BA_ENV, BA_MORPH, BA_SPARK, BA_ALL, NBACT };
 
 enum Param {
     P_V1 = 0,                                       /* voice v, its parameter k: P_V1 + v * NVP + k */
@@ -32,6 +34,7 @@ enum Param {
     P_PHYS_ON, P_PHYS_SPEED,
     P_B1,                                           /* ball b, its parameter k: P_B1 + b * NBP + k */
     P_VOLUME = P_B1 + NBALL * NBP, P_VEL, P_PB_RANGE, P_GLIDE,
+    P_BOUNCE, P_BOUNCE_ACT, P_PHYS_SYNC,
     NPARAM
 };
 constexpr int vp(int v, int k) { return P_V1 + v * NVP + k; }
@@ -42,6 +45,7 @@ constexpr int bp(int b, int k) { return P_B1 + b * NBP + k; }
 constexpr int NDEST = NVOICE * 6 + 7;
 int destParam(int d);                               /* the parameter a destination moves */
 const char *destName(int d);                        /* "Odd harmonics 1" ... */
+int destOf(int p);                                  /* the destination a parameter is (-1: none) */
 
 enum Kind : uint8_t {
     K_NUM,      /* a number as it is */
@@ -77,7 +81,20 @@ struct SeqData {
     uint8_t have[2];          /* (a state captured) */
     uint8_t length;           /* (unused, kept 0: the template's check) */
     uint8_t pad;
+    /* HARMONIC DRAW: a voice's first 48 partials as drawn (0..255), used instead of ODD / EVEN / TILT when on */
+    uint8_t drawOn[NVOICE];
+    uint8_t draw[NVOICE][48];
+    /* GESTURE: four lanes, each a recorded knob movement looped in tempo (the values 0..32767 of the target's range) */
+    uint8_t gDest[4];         /* the target + 1 (0: the first knob moved while armed) */
+    uint8_t gLen[4];          /* the length: GEST_BEATS[] */
+    uint8_t gHave[4], gPlay[4];
+    uint8_t gAtten[4];        /* 127 - the depth (0: all of it, the default of an empty block) */
+    uint8_t gOfs[4];          /* where the loop starts in the beat (0..255) */
+    int16_t gCurve[4][128];
 };
+constexpr int NDRAW = 48, NGEST = 4, GPTS = 128, NGLEN = 5;
+extern const float GEST_BEATS[NGLEN];                /* 1 bar, 2, 4, 1/4, 1/2 (in beats) */
+extern const char *const GEST_LEN_NAME[NGLEN];
 void seqClear(SeqData &s);
 
 constexpr int NAME_LEN = 20;

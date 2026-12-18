@@ -31,6 +31,28 @@ int main(int argc, char **argv)
             if (b == 190)
                 for (int n : {48, 55, 60, 64})
                     m.addEvent(juce::MidiMessage::noteOff(1, n), 0);
+            if (std::getenv("DEMO")) {   /* DEMO=1: DRAW, a GESTURE, BOUNCE in use (for the pictures) */
+                using namespace f5;
+                if (b == 1) {
+                    proc.setValue(P_PHYS_ON, 1);
+                    proc.setValue(P_BOUNCE, 1);
+                    proc.setValue(P_PHYS_SYNC, 1);
+                    proc.setValue(P_PHYS_SPEED, 80);
+                    for (int k = 0; k < 3; k++)
+                        proc.setValue(bp(k, BP_RUN), 1);
+                    proc.command(StbProcessor::C_DRAWMODE, 0 << 4 | 1);
+                    for (int k = 0; k < NDRAW; k++) {
+                        int h = k + 1, lvl = (h == 1 || h % 4 == 3) ? (int)(255.0 / std::pow(h, 0.35)) : (h % 7 == 0 ? 90 : 18);
+                        proc.command(StbProcessor::C_DRAW, 0 << 16 | k << 8 | lvl);
+                    }
+                    proc.command(StbProcessor::C_GEST, 0 << 12 | 3 << 8 | 4);
+                    proc.command(StbProcessor::C_GEST, 0 << 12 | 0 << 8);
+                    proc.command(StbProcessor::C_GEST, 1 << 12 | 5 << 8 | 39);
+                    proc.command(StbProcessor::C_GEST, 1 << 12 | 4 << 8 | 64);
+                }
+                if (b >= 3 && b < 110)
+                    proc.setValue(vp(1, VP_TILT), (int)(-60 + 120 * std::sin(b * 0.06) * std::sin(b * 0.06)));
+            }
             buf.clear();
             proc.processBlock(buf, m);
             peak = juce::jmax(peak, buf.getMagnitude(0, 512));
@@ -96,8 +118,10 @@ int main(int argc, char **argv)
         if (auto *oe = dynamic_cast<StbEditor *>(ed.get())) {
             oe->showView(1);
             for (auto *c : oe->getChildren())
-                if (auto *sv = dynamic_cast<StudioView *>(c))
+                if (auto *sv = dynamic_cast<StudioView *>(c)) {
+                    sv->pollAll();
                     sv->repaint();
+                }
         }
     if (std::getenv("MANUAL"))                 /* MANUAL=1: the offline manual open over the panel */
         for (auto *c : ed->getChildren())

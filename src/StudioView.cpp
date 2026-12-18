@@ -2,6 +2,9 @@
  * Copyright (C) 2026 swtdr34mz */
 #include "StudioView.h"
 #include "PluginEditor.h"
+#include "GestureMenu.h"
+#include <cstddef>
+#include <cstring>
 #include <cmath>
 
 using namespace f5;
@@ -243,16 +246,27 @@ struct Drop : juce::Component, SV::Live {
 
 /* --------------------------------------------------------------------------- the voice's wave --- */
 struct WaveV : juce::Component, SV::Live {
-    WaveV(StbProcessor &pr, int voice, juce::Colour c) : proc(pr), v(voice), col(c) { setInterceptsMouseClicks(false, false); }
+    WaveV(StbProcessor &pr, int voice, juce::Colour c) : proc(pr), v(voice), col(c) {}
     StbProcessor &proc;
     int v;
     juce::Colour col;
     int sig = -1;
+    bool drawOn = false, dragging = false;
+    uint8_t dr[NDRAW] = {};
+    int lastK = -1, lastL = 0;
     void poll() override
     {
         int s = 0;
         for (int k = 0; k < NVP - 1; k++)
             s = s * 131 + proc.value(vp(v, k));
+        if (!dragging) {
+            auto q = proc.seqCopy();
+            drawOn = q.drawOn[v] != 0;
+            std::memcpy(dr, q.draw[v], sizeof dr);
+        }
+        s = s * 3 + (drawOn ? 1 : 0);
+        for (int k = 0; k < NDRAW; k++)
+            s = s * 31 + dr[k];
         if (s != sig) {
             sig = s;
             repaint();
@@ -270,6 +284,21 @@ struct WaveV : juce::Component, SV::Live {
         float e = 1.0f - proc.value(vp(v, VP_TILT)) / 64.0f;
         bool mult = proc.value(vp(v, VP_MULT)) != 0;
         float oa = std::pow(odd, 1.3f), ea = std::pow(even, 1.3f);
+        if (drawOn) {
+            /* HARMONIC DRAW: the 48 bars to draw on (drag), the wave faint behind */
+            auto ba = r.reduced(5.0f, 6.0f);
+            float bw = ba.getWidth() / (float)NDRAW;
+            for (int k = 0; k < NDRAW; k++) {
+                float h = juce::jmax(1.0f, ba.getHeight() * dr[k] / 255.0f);
+                auto bar = juce::Rectangle<float>(ba.getX() + bw * (float)k, ba.getBottom() - h, juce::jmax(0.8f, bw - 0.6f), h);
+                g.setColour(col.withAlpha((k & 1) ? 0.45f : 0.8f));
+                g.fillRect(bar);
+            }
+            g.setFont(F(1, 9.5f));
+            g.setColour(col);
+            g.drawText("DRAW", r.reduced(5.0f, 3.0f), juce::Justification::topRight);
+            return;
+        }
         const int N = 120;
         std::vector<float> y(N);
         float pk = 1e-6f;
@@ -292,6 +321,35 @@ struct WaveV : juce::Component, SV::Live {
         g.strokePath(p, juce::PathStrokeType(5.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
         g.setColour(col);
         g.strokePath(p, juce::PathStrokeType(1.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    }
+    void mouseDown(const juce::MouseEvent &e) override
+    {
+        if (!drawOn || e.mods.isPopupMenu())
+            return;
+        dragging = true;
+        lastK = -1;
+        paintAt(e.position);
+    }
+    void mouseDrag(const juce::MouseEvent &e) override
+    {
+        if (dragging)
+            paintAt(e.position);
+    }
+    void mouseUp(const juce::MouseEvent &) override { dragging = false; }
+    void paintAt(juce::Point<float> p)
+    {
+        auto ba = getLocalBounds().toFloat().reduced(5.0f, 6.0f);
+        int k = juce::jlimit(0, NDRAW - 1, (int)((p.x - ba.getX()) / ba.getWidth() * NDRAW));
+        int l = juce::jlimit(0, 255, (int)std::lround((ba.getBottom() - p.y) / ba.getHeight() * 255.0f));
+        int k0 = lastK < 0 ? k : lastK, l0 = lastK < 0 ? l : lastL, steps = std::abs(k - k0);
+        for (int i = 0; i <= steps; i++) {
+            int kk = k0 + (k > k0 ? i : -i), ll = steps ? l0 + (l - l0) * i / steps : l;
+            dr[kk] = (uint8_t)ll;
+            proc.command(StbProcessor::C_DRAW, v << 16 | kk << 8 | ll);
+        }
+        lastK = k;
+        lastL = l;
+        repaint();
     }
 };
 
@@ -368,18 +426,18 @@ struct Meter : juce::Component, SV::Live {
     void paint(juce::Graphics &g) override
     {
         auto r = getLocalBounds().toFloat();
-        auto txt = r.removeFromBottom(18.0f);
-        auto bar = r.withSizeKeepingCentre(10.0f, r.getHeight());
+        auto txt = r.removeFromRight(34.0f);
+        auto bar = r.withSizeKeepingCentre(r.getWidth() - 2.0f, 6.0f);
         g.setColour(BAR);
         g.fillRoundedRectangle(bar, 3.0f);
-        auto fill = bar.withTop(bar.getBottom() - bar.getHeight() * juce::jmax(0.0f, shown));
+        auto fill = bar.withWidth(bar.getWidth() * juce::jmax(0.0f, shown));
         g.setColour(col.withAlpha(0.25f));
-        g.fillRoundedRectangle(fill.expanded(3.0f, 0.0f), 4.0f);
+        g.fillRoundedRectangle(fill.expanded(0.0f, 2.5f), 4.0f);
         g.setColour(col);
         g.fillRoundedRectangle(fill, 3.0f);
-        g.setFont(F(3, 12.0f));
+        g.setFont(F(3, 11.0f));
         g.setColour(note >= 0 ? col : DIM.withAlpha(0.5f));
-        g.drawText(note >= 0 ? juce::MidiMessage::getMidiNoteName(note, true, true, 4) : juce::String("--"), txt, juce::Justification::centred);
+        g.drawText(note >= 0 ? juce::MidiMessage::getMidiNoteName(note, true, true, 4) : juce::String("--"), txt, juce::Justification::centredRight);
     }
 };
 
@@ -429,6 +487,146 @@ struct Balls : juce::Component, SV::Live {
         if (best >= 0 && bd < 26.0f)
             view.ball = best;
     }
+};
+
+/* ------------------------------------------------------------------------ a GESTURE lane --- */
+/* one row: its number, REC / PLAY, the target, the length, the depth (drag), the loop's curve, clear */
+struct GLane : juce::Component, SV::Live {
+    GLane(StbProcessor &pr, int lane, juce::Colour c) : proc(pr), l(lane), col(c) {}
+    StbProcessor &proc;
+    int l;
+    juce::Colour col;
+    SeqData q{};
+    int st = -1, dragDepth = -1;
+    float ph = 0.0f;
+    static constexpr float XS = 30, WS = 84, XT = 120, WT = 150, XL = 276, WL = 44, XD = 500, WD = 84, XC = 590, WC = 82, XX = 678;
+    void poll() override
+    {
+        int s = proc.gestState[l].load();
+        float p = proc.gestPhase[l].load();
+        auto n = proc.seqCopy();
+        if (s != st || std::abs(p - ph) > 0.004f || std::memcmp(&n.gDest[0], &q.gDest[0], sizeof(SeqData) - offsetof(SeqData, gDest)) != 0) {
+            st = s;
+            ph = p;
+            q = n;
+            repaint();
+        }
+    }
+    juce::Rectangle<float> box(float x, float w) const { return {x, 4.0f, w, (float)getHeight() - 8.0f}; }
+    void paint(juce::Graphics &g) override
+    {
+        auto pillAt = [&](juce::Rectangle<float> r, const juce::String &t, bool lit, juce::Colour c) {
+            if (lit) {
+                g.setColour(c.withAlpha(0.25f));
+                g.fillRoundedRectangle(r.expanded(1.5f), 5.0f);
+                g.setColour(c);
+                g.fillRoundedRectangle(r, 4.0f);
+            } else {
+                g.setColour(CARD2);
+                g.fillRoundedRectangle(r, 4.0f);
+                g.setColour(LINE);
+                g.drawRoundedRectangle(r, 4.0f, 1.0f);
+            }
+            g.setFont(F(1, 11.5f));
+            g.setColour(lit ? juce::Colour(0xff06080a) : TXT.withAlpha(0.85f));
+            g.drawFittedText(t, r.toNearestInt(), juce::Justification::centred, 1, 0.75f);
+        };
+        auto b0 = box(0, 24).withSizeKeepingCentre(24, 24);
+        g.setColour(col);
+        g.fillRoundedRectangle(b0, 4.0f);
+        g.setFont(F(2, 13.0f));
+        g.setColour(juce::Colour(0xff06080a));
+        g.drawText(juce::String(l + 1), b0, juce::Justification::centred);
+        /* REC / PLAY */
+        double t = juce::Time::getMillisecondCounterHiRes() * 0.001;
+        const juce::Colour red(0xffff2a4f);
+        static const char *const sn[5] = {"REC", "ARMED", "REC", "PLAYING", "PLAY"};
+        bool blink = st == 1 ? std::fmod(t, 0.5) < 0.25 : true;
+        pillAt(box(XS, WS), sn[juce::jlimit(0, 4, st)], (st == 1 && blink) || st == 2 || st == 3, st == 1 || st == 2 ? red : col);
+        /* the target */
+        auto tr = box(XT, WT);
+        g.setColour(BAR);
+        g.fillRoundedRectangle(tr, 4.0f);
+        g.setColour(LINE);
+        g.drawRoundedRectangle(tr, 4.0f, 1.0f);
+        g.setFont(F(1, 11.5f));
+        g.setColour(q.gDest[l] ? TXT : DIM);
+        g.drawFittedText(q.gDest[l] ? juce::String(destName(q.gDest[l] - 1)).toUpperCase() : juce::String("FIRST KNOB MOVED"), tr.reduced(8, 0).toNearestInt(),
+                         juce::Justification::centredLeft, 1, 0.8f);
+        g.setColour(DIM);
+        g.drawText(juce::String::charToString((juce::juce_wchar)0x25BE), tr.reduced(6, 0), juce::Justification::centredRight);
+        /* the length */
+        static const int order[NGLEN] = {3, 4, 0, 1, 2};
+        for (int i = 0; i < NGLEN; i++)
+            pillAt(box(XL + (WL + 2) * (float)i, WL), GEST_LEN_NAME[order[i]], q.gLen[l] == order[i], col);
+        /* the depth */
+        auto dr = box(XD, WD);
+        g.setColour(BAR);
+        g.fillRoundedRectangle(dr, 4.0f);
+        float dp = (float)(127 - q.gAtten[l]) / 127.0f;
+        g.setColour(col.withAlpha(0.3f));
+        g.fillRoundedRectangle(dr.withWidth(dr.getWidth() * dp), 4.0f);
+        g.setColour(TXT);
+        g.setFont(F(3, 11.0f));
+        g.drawText("DEPTH " + juce::String((int)std::lround(dp * 100.0f)), dr, juce::Justification::centred);
+        /* the curve and where it plays */
+        auto cr = box(XC, WC);
+        g.setColour(BAR);
+        g.fillRoundedRectangle(cr, 4.0f);
+        if (q.gHave[l] || st == 2) {
+            juce::Path p;
+            auto in = cr.reduced(3.0f, 4.0f);
+            for (int i = 0; i < GPTS; i++) {
+                float x = in.getX() + in.getWidth() * (float)i / (float)(GPTS - 1), y = in.getBottom() - in.getHeight() * (float)q.gCurve[l][i] / 32767.0f;
+                if (i == 0) p.startNewSubPath(x, y); else p.lineTo(x, y);
+            }
+            g.setColour(col.withAlpha(st == 4 ? 0.4f : 1.0f));
+            g.strokePath(p, juce::PathStrokeType(1.4f));
+            if (st == 2 || st == 3) {
+                g.setColour((st == 2 ? red : TXT).withAlpha(0.8f));
+                g.drawVerticalLine((int)(in.getX() + in.getWidth() * ph), in.getY(), in.getBottom());
+            }
+        }
+        pillAt(box(XX, 26), juce::String::charToString((juce::juce_wchar)0x2715), false, col);
+    }
+    void mouseDown(const juce::MouseEvent &e) override
+    {
+        using E = f5::Engine;
+        float x = e.position.x;
+        if (e.mods.isPopupMenu()) {
+            stbui::gestureMenu(proc, l, *this);
+            return;
+        }
+        if (x >= XS && x < XS + WS)
+            stbui::gestureCmd(proc, l, st >= 3 ? E::G_PLAY : E::G_REC);
+        else if (x >= XT && x < XT + WT) {
+            juce::PopupMenu m;
+            m.addItem(100, "The first knob moved", true, q.gDest[l] == 0);
+            for (int d = 0; d < NDEST; d++)
+                m.addItem(101 + d, destName(d), true, q.gDest[l] == d + 1);
+            m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this), [this](int r) {
+                if (r >= 100)
+                    stbui::gestureCmd(proc, l, f5::Engine::G_DEST, r - 100);
+            });
+        } else if (x >= XL && x < XL + (WL + 2) * NGLEN) {
+            static const int order[NGLEN] = {3, 4, 0, 1, 2};
+            stbui::gestureCmd(proc, l, E::G_LEN, order[juce::jlimit(0, NGLEN - 1, (int)((x - XL) / (WL + 2)))]);
+        } else if (x >= XD && x < XD + WD) {
+            dragDepth = 1;
+            mouseDrag(e);
+        } else if (x >= XX)
+            stbui::gestureCmd(proc, l, E::G_CLEAR);
+    }
+    void mouseDrag(const juce::MouseEvent &e) override
+    {
+        if (dragDepth < 0)
+            return;
+        int d = juce::jlimit(0, 127, (int)std::lround((e.position.x - XD) / WD * 127.0f));
+        stbui::gestureCmd(proc, l, f5::Engine::G_DEPTH, d);
+        q.gAtten[l] = (uint8_t)(127 - d);
+        repaint();
+    }
+    void mouseUp(const juce::MouseEvent &) override { dragDepth = -1; }
 };
 
 /* the DSP modes' names follow the algorithm */
@@ -517,13 +715,16 @@ SV::StudioView(StbProcessor &p) : proc(p)
     for (int v = 0; v < NVOICE; v++) {
         const float x = 12.0f + 120.0f * (float)v, w = 114.0f;
         const auto c = VOICE[v];
-        cards.push_back({{x, 66, w, 684}, "", c});
+        cards.push_back({{x, 66, w, 494}, "", c});
         add<WaveV>(proc, v, c)->setBounds(juce::Rectangle<float>(x + 7, 96, w - 14, 74).toNearestInt());
         static const char *const nm[6] = {"Odd", "Even", "Partials", "Tilt", "Tune", "Octave"};
         for (int k = 0; k < 6; k++)
             knob(x + 4 + (float)(k % 2) * 53.0f, 178 + (float)(k / 2) * 84.0f, 53, 82, fixed(vp(v, k)), nm[k], c);
-        pill(x + 7, 434, w - 14, 26, "MULTIPLY", [this, v] { return proc.value(vp(v, VP_MULT)) != 0; }, [=] { toggle(vp(v, VP_MULT)); }, c)->param =
+        pill(x + 7, 434, 49, 26, "MULT", [this, v] { return proc.value(vp(v, VP_MULT)) != 0; }, [=] { toggle(vp(v, VP_MULT)); }, c)->param =
             proc.param(vp(v, VP_MULT));
+        pill(x + 58, 434, 49, 26, "DRAW", [this, v] { return proc.seqCopy().drawOn[v] != 0; }, [this, v] {
+            proc.command(StbProcessor::C_DRAWMODE, v << 4 | (proc.seqCopy().drawOn[v] ? 0 : 1));
+        }, c);
         for (int o = 0; o < NVOICE; o++) {
             auto *b = pill(x + 7 + (float)o * 16.7f, 488, 16, 22, juce::String(o + 1), [this, v, o] {
                 return o == v || ((proc.value(vp(v, VP_LINK)) >> o) & 1);
@@ -533,7 +734,7 @@ SV::StudioView(StbProcessor &p) : proc(p)
             }, o == v ? c.withAlpha(0.45f) : c);
             b->param = proc.param(vp(v, VP_LINK));
         }
-        add<Meter>(proc, v, c)->setBounds(juce::Rectangle<float>(x + 7, 524, w - 14, 184).toNearestInt());
+        add<Meter>(proc, v, c)->setBounds(juce::Rectangle<float>(x + 7, 512, w - 14, 16).toNearestInt());
     }
 
     /* ---- the envelopes */
@@ -576,7 +777,18 @@ SV::StudioView(StbProcessor &p) : proc(p)
     cards.push_back({{738, 342, 512, 408}, "PHYSICS", CYAN});
     pill(1180, 344, 60, 24, "ON", [this] { return proc.value(P_PHYS_ON) != 0; }, [=] { toggle(P_PHYS_ON); }, CYAN)->param = proc.param(P_PHYS_ON);
     add<Balls>(proc, *this)->setBounds(748, 374, 204, 204);
-    knob(800, 588, 100, 92, fixed(P_PHYS_SPEED), "Speed", CYAN);
+    knob(800, 588, 100, 92, fixed(P_PHYS_SPEED), "Speed", CYAN)->labelFn = [this] {
+        static const char *const dv[7] = {"4 BAR", "2 BAR", "1 BAR", "1/2", "1/4", "1/8", "1/16"};
+        return proc.value(P_PHYS_SYNC) ? juce::String("Speed ") + dv[juce::jmin(6, proc.value(P_PHYS_SPEED) * 7 / 128)] : juce::String("Speed");
+    };
+    pill(752, 704, 196, 28, "SYNC TO TEMPO", [this] { return proc.value(P_PHYS_SYNC) != 0; }, [=] { toggle(P_PHYS_SYNC); }, CYAN)->param = proc.param(P_PHYS_SYNC);
+    pill(964, 704, 82, 28, "BOUNCE", [this] { return proc.value(P_BOUNCE) != 0; }, [=] { toggle(P_BOUNCE); }, CYAN)->param = proc.param(P_BOUNCE);
+    {
+        static const char *const hn[NBACT] = {"ENV", "MORPH", "SPARK", "ALL"};
+        for (int a = 0; a < NBACT; a++)
+            pill(1050.0f + 48.0f * (float)a, 704, 46, 28, hn[a], [this, a] { return proc.value(P_BOUNCE_ACT) == a; }, [this, a] { proc.setValue(P_BOUNCE_ACT, a); },
+                 CYAN)->param = proc.param(P_BOUNCE_ACT);
+    }
     for (int b = 0; b < NBALL; b++)
         pill(964.0f + 55.0f * (float)b, 374, 53, 26, juce::String(b + 1).paddedLeft('0', 2), [this, b] { return ball == b; }, [this, b] { ball = b; },
              BALL[b]);
@@ -604,6 +816,11 @@ SV::StudioView(StbProcessor &p) : proc(p)
     knob(1096, 612, 48, 74, bpf(BP_MSTR), "Pull", CYAN);
     knob(1144, 612, 48, 74, bpf(BP_MX), "X", CYAN);
     knob(1192, 612, 48, 74, bpf(BP_MY), "Y", CYAN);
+
+    /* ---- GESTURE: four lanes under the voices */
+    cards.push_back({{12, 570, 714, 180}, "GESTURE", CYAN});
+    for (int l = 0; l < NGEST; l++)
+        add<GLane>(proc, l, VOICE[l])->setBounds(20, 600 + 37 * l, 704, 36);
 
     /* ---- GLOBAL */
     cards.push_back({{1260, 342, 228, 408}, "GLOBAL", CYAN});
@@ -642,7 +859,7 @@ void SV::timerCallback()
         shownProgram = proc.getCurrentProgram();
         shownEdited = proc.edited();
         repaint(0, 0, getWidth(), 56);
-        repaint(0, 680, 740, 80);
+        repaint(0, 525, 740, 40);
     }
 }
 
@@ -655,7 +872,9 @@ swtd::Found SV::tipAt(juce::Component &c)
     if (auto *d = dynamic_cast<Drop *>(&c))
         return {proc.param(d->which()), juce::String(PARAMS[d->which()].name).toUpperCase()};
     if (auto *pl = dynamic_cast<Pill *>(&c))
-        return {pl->param, pl->text};
+        return {pl->param, pl->param != nullptr && pl->param == proc.param(P_BOUNCE_ACT) ? juce::String("HIT") : pl->text};
+    if (auto *gl = dynamic_cast<GLane *>(&c))
+        return {nullptr, "GESTURE " + juce::String(gl->l + 1)};
     return {};
 }
 
@@ -735,6 +954,10 @@ void SV::paint(juce::Graphics &g)
     g.drawText("X AXIS", juce::Rectangle<float>(964, 452, 130, 18), juce::Justification::centredLeft);
     g.drawText("Y AXIS", juce::Rectangle<float>(1104, 452, 130, 18), juce::Justification::centredLeft);
     g.drawText("TARGET", juce::Rectangle<float>(1040, 438, 100, 14), juce::Justification::centredLeft);
+    g.drawText("HIT", juce::Rectangle<float>(1050, 690, 100, 14), juce::Justification::centredLeft);
+    g.setFont(F(0, 11.0f));
+    g.drawText(juce::CharPointer_UTF8("REC, then move a knob: one loop of it plays in tempo \xc2\xb7 right-click: menu"),
+               juce::Rectangle<float>(120, 572, 596, 26), juce::Justification::centredRight);
 }
 
 void SV::paintOverChildren(juce::Graphics &g)
