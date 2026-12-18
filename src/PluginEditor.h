@@ -18,6 +18,7 @@ namespace stbui
 {
 /* the panel's colours (one place: the light and the dark finish) */
 struct Palette {
+    juce::Colour glow() const { return juce::Colour(0xff44ead2); }   /* the one colour that lights */
     juce::Colour panel, ink, inkSoft, cap, capDark, glass, phosphor, bezel;
     bool dark;
 };
