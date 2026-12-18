@@ -64,6 +64,44 @@ static float jitter(float x, float y, int k)
     return (float)(h & 0xffff) / 65535.0f;
 }
 
+
+/* glass over a screen: the lamp (up left) mirrored softly - a window of light without edges, a broad streak across, the top
+ * a little brighter, at the bottom the bezel's shadow. k: how strong (small displays less) */
+static void glass(juce::Graphics &g, juce::Rectangle<float> r, float corner, float k = 1.0f)
+{
+    juce::Graphics::ScopedSaveState ss(g);
+    juce::Path clip;
+    clip.addRoundedRectangle(r, corner);
+    g.reduceClipRegion(clip);
+    juce::ColourGradient top(juce::Colours::white.withAlpha(0.07f * k), r.getX(), r.getY(), juce::Colours::white.withAlpha(0.0f), r.getX(),
+                             r.getY() + r.getHeight() * 0.55f, false);
+    g.setGradientFill(top);
+    g.fillRect(r);
+    /* the window: a soft shape, stacked faint so its edge melts away */
+    auto win = juce::Rectangle<float>(r.getX() + r.getWidth() * 0.07f, r.getY() + r.getHeight() * 0.06f, r.getWidth() * 0.30f, r.getHeight() * 0.36f);
+    for (int i = 0; i < 9; i++) {
+        g.setColour(juce::Colours::white.withAlpha(0.010f * k));
+        g.fillRoundedRectangle(win.reduced((float)i * juce::jmin(win.getWidth(), win.getHeight()) * 0.045f), 6.0f + (float)i);
+    }
+    /* the streak: a broad soft band, corner to corner */
+    juce::ColourGradient band(juce::Colours::white.withAlpha(0.0f), r.getX(), r.getY(), juce::Colours::white.withAlpha(0.0f), r.getRight(),
+                              r.getBottom(), false);
+    band.addColour(0.36, juce::Colours::white.withAlpha(0.0f));
+    band.addColour(0.47, juce::Colours::white.withAlpha(0.045f * k));
+    band.addColour(0.53, juce::Colours::white.withAlpha(0.055f * k));
+    band.addColour(0.66, juce::Colours::white.withAlpha(0.0f));
+    g.setGradientFill(band);
+    g.fillRect(r);
+    /* the bezel's shadow on the glass: the bottom and the left edge a little darker */
+    juce::ColourGradient sh(juce::Colours::black.withAlpha(0.0f), r.getX(), r.getBottom() - juce::jmin(16.0f, r.getHeight() * 0.3f),
+                            juce::Colours::black.withAlpha(0.35f), r.getX(), r.getBottom(), false);
+    g.setGradientFill(sh);
+    g.fillRect(r);
+    juce::ColourGradient sl(juce::Colours::black.withAlpha(0.22f), r.getX(), r.getY(), juce::Colours::black.withAlpha(0.0f), r.getX() + 6.0f, r.getY(), false);
+    g.setGradientFill(sl);
+    g.fillRect(r);
+}
+
 static void text(juce::Graphics &g, const juce::String &t, float cx, float y, float size, int face, juce::Colour c,
                  std::vector<juce::Rectangle<float>> *boxes = nullptr)
 {
@@ -96,12 +134,12 @@ constexpr float PX = 800, PY = 48, PS = 250;                                /* t
 constexpr float BALLX0 = 825, BALLDX = 50, BALLY = 334;
 constexpr float SPDX = 1092, SPDY = 262;
 constexpr float RX0 = 1125;                                                 /* the right block */
-constexpr float LOCX[3] = {1186, 1286, 1386}, LOCY = 140, LOCR = 25;
-constexpr float ACTY = 214, ACTX0 = 1316, ACTDX = 26;
-constexpr float ASGX = 1152, ASGLED0 = 1190;
-constexpr float DSEGX = 1134, DSEGY = 274, DSEGW = 56, DSEGH = 48;
-constexpr float ALGX = 1200, ALGY = 278, ALGW = 262, ALGH = 26;
-constexpr float DMX[3] = {1226, 1276, 1326}, DMY = 340, DONX = 1424;
+constexpr float LOCX[3] = {1192, 1298, 1404}, LOCY = 156, LOCR = 25;
+constexpr float ACTY = 66;                                                    /* voice activity: over the voice keys */
+constexpr float ASGX = 470, ASGLED0 = 518;                                  /* ASSIGN: on the bottom row */
+constexpr float DSEGX = 1140, DSEGY = 252, DSEGW = 56, DSEGH = 48;
+constexpr float ALGX = 1210, ALGY = 263, ALGW = 254, ALGH = 26;
+constexpr float DMX[3] = {1236, 1294, 1352}, DMY = 336, DONX = 1432;
 constexpr float DIV = 384;                                                  /* the line between the bands */
 /* the bottom band: three banks of sliders */
 constexpr float SLY = 432, SLH = 222, SLDX = 66, LABY = 676;
@@ -331,7 +369,10 @@ public:
             g.fillRoundedRectangle(fill, 1.1f);
         }
         /* the cap: anodised graphite, a chamfer that catches the lamp, two grip grooves, a light pipe across */
-        juce::Rectangle<float> cap(cx - CAPW * 0.5f + (jx - 0.5f) * 0.6f, y, CAPW, CAPH);
+        juce::Rectangle<float> cap(cx - CAPW * 0.5f + (jx - 0.5f) * 1.6f, y + (jy - 0.5f) * 2.0f, CAPW, CAPH);
+        /* no cap sits like the other: a hair of tilt on its stem */
+        juce::Graphics::ScopedSaveState tilt(g);
+        g.addTransform(juce::AffineTransform::rotation((jitter(getX(), 0, 9) - 0.5f) * 0.06f, cap.getCentreX(), cap.getCentreY()));
         g.setColour(juce::Colours::black.withAlpha(0.45f));
         g.fillRoundedRectangle(cap.translated(1.5f, 3.0f).expanded(0.5f), 3.5f);
         juce::ColourGradient body(juce::Colour(0xff3a3e44), cap.getX(), cap.getY(), juce::Colour(0xff101215), cap.getX(), cap.getBottom(), false);
@@ -591,10 +632,7 @@ public:
                 segment(g, k, x, y, w, h, (m >> k) & 1 ? on : off, (m >> k) & 1);
         }
         /* the glass's soft reflection: brighter at the top, no hard edges */
-        juce::ColourGradient refl(juce::Colours::white.withAlpha(0.07f), in.getX(), in.getY(), juce::Colours::white.withAlpha(0.0f), in.getX(),
-                                  in.getY() + in.getHeight() * 0.6f, false);
-        g.setGradientFill(refl);
-        g.fillRoundedRectangle(in, 2.5f);
+        glass(g, in, 2.5f, 0.8f);
     }
     swtd::Found tip() const { return {nullptr, tipLabel}; }
     juce::String tipLabel;
@@ -669,10 +707,7 @@ public:
             g.drawText(shown, in.translated(0.0f, 0.6f).reduced(6.0f, 0.0f), juce::Justification::centredLeft, true);
             g.setColour(pal().phosphor);
             g.drawText(shown, in.reduced(6.0f, 0.0f), juce::Justification::centredLeft, true);
-            juce::ColourGradient refl(juce::Colours::white.withAlpha(0.06f), in.getX(), in.getY(), juce::Colours::white.withAlpha(0.0f), in.getX(),
-                                      in.getBottom(), false);
-            g.setGradientFill(refl);
-            g.fillRoundedRectangle(in, 2.0f);
+            glass(g, in, 2.0f, 0.7f);
         } else {
             auto f = font(1, sz);
             float w = juce::GlyphArrangement::getStringWidth(f, shown);
@@ -785,10 +820,7 @@ public:
         g.setFont(font(3, 10.0f));
         g.setColour(pal().phosphor.withAlpha(0.7f));
         g.drawText("V" + juce::String(v + 1) + (mult ? " x" : ""), r.reduced(6.0f, 3.0f), juce::Justification::topRight);
-        juce::ColourGradient refl(juce::Colours::white.withAlpha(0.06f), r.getX(), r.getY(), juce::Colours::white.withAlpha(0.0f), r.getX(),
-                                  r.getCentreY(), false);
-        g.setGradientFill(refl);
-        g.fillRoundedRectangle(r, 2.5f);
+        glass(g, r, 2.5f, 1.0f);
     }
 
 private:
@@ -890,10 +922,7 @@ public:
             line = "PHYSICS OFF";
         g.drawText(line, r.reduced(7.0f, 4.0f), juce::Justification::bottomLeft);
         /* the glass: a soft, wide reflection from the lamp, the top a little brighter */
-        juce::ColourGradient refl(juce::Colours::white.withAlpha(0.07f), r.getX(), r.getY(), juce::Colours::white.withAlpha(0.0f), r.getCentreX(),
-                                  r.getCentreY(), false);
-        g.setGradientFill(refl);
-        g.fillRect(r);
+        glass(g, r, 1.0f, 1.2f);
         g.setColour(juce::Colours::black.withAlpha(0.5f));
         g.drawRect(r, 1.5f);
     }
@@ -1257,10 +1286,10 @@ void Panel::build()
     for (int l = 0; l < 3; l++)
         knob(LOCX[l], LOCY, LOCR, P_LOC_A + l, juce::String("LOCATION ") + (char)('A' + l));
     for (int v = 0; v < NVOICE; v++)
-        led(ACTX0 + ACTDX * (float)v, ACTY, [this, v] { return juce::jlimit(0.0f, 1.0f, proc.voiceLevel[v].load() * 2.5f); }, cyan);
-    btn(ASGX, ACTY, "ASSIGN", [this] { proc.setValue(P_ASSIGN, (proc.value(P_ASSIGN) + 1) % NASSIGN); })->param = proc.param(P_ASSIGN);
+        led(VX0 + VDX * (float)v, ACTY, [this, v] { return juce::jlimit(0.0f, 1.0f, proc.voiceLevel[v].load() * 2.5f); }, cyan);
+    btn(ASGX, GRPY, "ASSIGN", [this] { proc.setValue(P_ASSIGN, (proc.value(P_ASSIGN) + 1) % NASSIGN); })->param = proc.param(P_ASSIGN);
     for (int m = 0; m < NASSIGN; m++)
-        led(ASGLED0 + 22.0f * (float)m, ACTY, [this, m] { return proc.value(P_ASSIGN) == m ? 1.0f : 0.0f; }, white);
+        led(ASGLED0 + 24.0f * (float)m, GRPY, [this, m] { return proc.value(P_ASSIGN) == m ? 1.0f : 0.0f; }, white);
     {
         auto *s = add<Seg>([this] { return juce::String(proc.value(P_DSP_ALGO) + 1); }, 1);
         s->setBounds((int)DSEGX, (int)DSEGY, (int)DSEGW, (int)DSEGH);
@@ -1411,7 +1440,7 @@ static void paintPrint(juce::Graphics &g, std::vector<juce::Rectangle<float>> *b
                    juce::Justification::centredLeft);
     }
     /* the voices and the spiral */
-    title("VOICE", VX0 + VDX * 2.5f, 50, VX0 - 30, 36, VX0 + VDX * 5 + 30, 360);
+    title("VOICE", VX0 + VDX * 2.5f, 45, VX0 - 30, 36, VX0 + VDX * 5 + 30, 360);
     for (int v = 0; v < NVOICE; v++)
         label(juce::String(v + 1), VX0 + VDX * v, VSELY + 22, 11.0f);
     label("MULTIPLY", VX0 + VDX * 2.5f, VMULY + 25);
@@ -1455,12 +1484,11 @@ static void paintPrint(juce::Graphics &g, std::vector<juce::Rectangle<float>> *b
     }
     for (int l = 0; l < 3; l++)
         label(juce::String("LOCATION ") + (char)('A' + l), LOCX[l], LOCY + LOCR + 15, 10.5f);
-    label("voice activity", ACTX0 + ACTDX * 2.5f, ACTY + 21, 10.0f);
-    label("ASSIGN", ASGX, ACTY + 22, 10.5f);
+    label("ASSIGN", ASGX, GRPY + 21, 10.0f);
     const char *as[3] = {"P", "R", "C"};
     for (int m = 0; m < 3; m++)
-        label(as[m], ASGLED0 + 22.0f * m, ACTY + 18, 10.0f);
-    title("DSP", 1300, 256, RX0 - 4, 246, 1478, 374);
+        label(as[m], ASGLED0 + 24.0f * m, GRPY + 18, 10.0f);
+    title("DSP", 1300, 228, RX0 - 4, 216, 1478, 374);
     for (int m = 0; m < 3; m++)
         label(juce::String(m + 1), DMX[m], DMY + 22, 11.0f);
     label("ON", DONX, DMY + 22, 11.0f);
