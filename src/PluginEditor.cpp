@@ -128,11 +128,11 @@ constexpr float DATAX = 104, DATAY = 246, DATAR = 30;
 constexpr float MAX = 212, MBX = 284, MROW = 230, LROW = 300;               /* MORPH a / b, LOCK / DICE */
 constexpr float LOOPX = 82, LOOPY = 318;
 constexpr float VX0 = 412, VDX = 62, VSELY = 96, VMULY = 312;              /* the voices */
-constexpr float SPX = 450, SPY = 206;                                       /* the spiral */
+constexpr float SPX = 430, SPY = 206;                                       /* the spiral */
 constexpr float WVX = 524, WVY = 150, WVW = 202, WVH = 112;                 /* the wave preview */
 constexpr float PX = 800, PY = 48, PS = 250;                                /* the physics screen */
-constexpr float BALLX0 = 825, BALLDX = 50, BALLY = 334;
-constexpr float SPDX = 1092, SPDY = 262;
+constexpr float BALLX0 = 814, BALLDX = 44, BALLY = 334;
+constexpr float SPDX = 1100, SPDY = 330, PONX = 1036;
 constexpr float RX0 = 1125;                                                 /* the right block */
 constexpr float LOCX[3] = {1192, 1298, 1404}, LOCY = 156, LOCR = 25;
 constexpr float ACTY = 66;                                                    /* voice activity: over the voice keys */
@@ -1272,14 +1272,15 @@ void Panel::build()
                 ph->picked = b;
                 toggle(bp(b, BP_RUN));
             });
+            bb->kw = 26.0f;   /* (a little narrower: the row under the screen keeps its air) */
             bb->onRight = [ph, b](const juce::MouseEvent &) {
                 ph->picked = b;
                 ph->ballMenu(b);
             };
         }
-        knob(SPDX, SPDY, 19, P_PHYS_SPEED, "SPEED");
-        led(SPDX, BALLY - 20, [this] { return proc.value(P_PHYS_ON) ? 1.0f : 0.0f; }, green);
-        btn(SPDX, BALLY, "PHYSICS ON", [=] { toggle(P_PHYS_ON); })->param = proc.param(P_PHYS_ON);
+        knob(SPDX, SPDY, 18, P_PHYS_SPEED, "SPEED");
+        led(PONX, BALLY - 20, [this] { return proc.value(P_PHYS_ON) ? 1.0f : 0.0f; }, green);
+        btn(PONX, BALLY, "PHYSICS ON", [=] { toggle(P_PHYS_ON); })->param = proc.param(P_PHYS_ON);
     }
 
     /* ---- the right block: LOCATIONS, voice activity, ASSIGN, the DSP's display and modes */
@@ -1452,7 +1453,7 @@ static void paintPrint(juce::Graphics &g, std::vector<juce::Rectangle<float>> *b
         g.strokePath(p, juce::PathStrokeType(1.05f));
     }
     g.fillEllipse(SPX - 2.5f, SPY - 2.5f, 5.0f, 5.0f);
-    g.drawLine(VX0 - 18, SPY, WVX - 6, SPY, 1.0f);
+    g.drawLine(EX1 + 14, SPY, WVX - 6, SPY, 1.0f);
     /* a dotted thread from the spiral's eye down to MULTIPLY, as the original's diagrams run into their buttons */
     {
         juce::Path th;
@@ -1466,13 +1467,13 @@ static void paintPrint(juce::Graphics &g, std::vector<juce::Rectangle<float>> *b
     label("wave preview", WVX + WVW * 0.5f, WVY + WVH + 11, 9.5f);
     g.setFont(font(0, 12.0f));
     const char *marks[6] = {"e\xe2\x82\x81", "f\xe2\x82\x82", "\xc6\x92\xe2\x82\x82\xe2\x82\x99", "", "", ""};
-    const float mx[1] = {VX0 - 22};
+    const float mx[1] = {EX1 + 12};
     for (int i = 0; i < 1; i++)
         g.drawText(juce::CharPointer_UTF8(marks[i]), juce::Rectangle<float>(mx[i], SPY - 19, 30, 16), juce::Justification::centredLeft);
     /* the physics */
-    title("PHYSICS", PX + PS * 0.5f, BALLY + 26, PX - 14, PY - 14, SPDX + 30, BALLY + 40);
-    label("SPEED", SPDX, SPDY + 33, 10.5f);
-    label("ON", SPDX + 1, BALLY + 22, 10.5f);
+    title("PHYSICS", BALLX0 + BALLDX * 2.0f, BALLY + 26, PX - 14, PY - 14, SPDX + 34, BALLY + 40);
+    label("SPEED", SPDX, SPDY + 32, 10.5f);
+    label("ON", PONX, BALLY + 22, 10.5f);
     /* the right block */
     {
         g.setColour(ink.withAlpha(0.92f));
