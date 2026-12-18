@@ -79,6 +79,7 @@ private:
     std::vector<Live *> live;
     std::vector<juce::Rectangle<float>> printed;   /* (the printed lines' and labels' boxes, for the check) */
     juce::Component::SafePointer<juce::AlertWindow> dialog;
+    juce::Component::SafePointer<StbPanel> safeSelf{this};   /* (for the nested lambdas: MSVC reads `this` there as the lambda) */
 };
 
 class StbEditor : public juce::AudioProcessorEditor

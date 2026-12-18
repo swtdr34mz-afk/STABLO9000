@@ -1036,7 +1036,7 @@ void Panel::programMenu(juce::Rectangle<int> screen)
     std::map<juce::String, juce::PopupMenu> cats;
     for (size_t i = 0; i < proc.userPrograms.size(); i++) {
         int idx = NFACTORY + (int)i;
-        auto name = juce::String(idx + 1).paddedLeft('0', 3) + "  " + proc.userPrograms[i].name;
+        auto name = juce::String(idx + 1).paddedLeft('0', 3) + "  " + juce::String(proc.userPrograms[i].name);
         auto cat = i < proc.userCategories.size() ? proc.userCategories[i] : juce::String();
         if (cat.isEmpty())
             mine.addItem(1 + idx, name, true, proc.getCurrentProgram() == idx);
@@ -1188,7 +1188,7 @@ void Panel::build()
                                                       (proc.value(P_MORPH_ON) ? 1.0f : 0.45f); }, c);
             auto *b = btn(x, MROW, which ? "MORPH B" : "MORPH A", [this, which] {
                 proc.command(StbProcessor::C_MORPH, which);
-                juce::Timer::callAfterDelay(60, [sp = juce::Component::SafePointer<Panel>(this)] {
+                juce::Timer::callAfterDelay(60, [sp = safeSelf] {
                     if (sp != nullptr) {
                         auto pr = sp->proc.currentProgram();
                         if (pr.seq.have[0] && pr.seq.have[1])
@@ -1238,7 +1238,7 @@ void Panel::build()
             m.addItem(20, "All");
             m.addItem(21, "None");
             m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(e.eventComponent).withMousePosition(),
-                            [sp = juce::Component::SafePointer<Panel>(this), v](int r) {
+                            [sp = safeSelf, v](int r) {
                                 if (sp == nullptr || r == 0)
                                     return;
                                 int p = vp(v, VP_LINK), mask = sp->proc.value(p);
@@ -1299,7 +1299,7 @@ void Panel::build()
             juce::PopupMenu m;
             for (int a = 0; a < NALGO; a++)
                 m.addItem(1 + a, juce::String(a + 1) + "  " + ALGO_NAME[a], true, proc.value(P_DSP_ALGO) == a);
-            m.showMenuAsync(juce::PopupMenu::Options().withTargetScreenArea(at), [sp = juce::Component::SafePointer<Panel>(this)](int r) {
+            m.showMenuAsync(juce::PopupMenu::Options().withTargetScreenArea(at), [sp = safeSelf](int r) {
                 if (sp != nullptr && r > 0)
                     sp->proc.setValue(P_DSP_ALGO, r - 1);
             });

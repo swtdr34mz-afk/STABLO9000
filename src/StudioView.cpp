@@ -78,15 +78,34 @@ struct Knob : juce::Component, SV::Live {
             g.setColour(col);
             g.strokePath(val, juce::PathStrokeType(3.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
         }
-        float kr = rad * 0.66f;
-        juce::ColourGradient body(juce::Colour(0xff30343b), c.x - kr * 0.5f, c.y - kr * 0.7f, juce::Colour(0xff0e1013), c.x + kr * 0.5f, c.y + kr, true);
+        /* the knob: the panel's - black satin with a fine knurl, a machined aluminium top, the line */
+        float kr = rad * 0.72f;
+        g.setColour(juce::Colours::black.withAlpha(0.45f));
+        g.fillEllipse(c.x - kr + 1.0f, c.y - kr + 2.5f, 2 * kr, 2 * kr);
+        juce::ColourGradient body(juce::Colour(0xff34363a), c.x - kr * 0.6f, c.y - kr * 0.8f, juce::Colour(0xff050506), c.x + kr * 0.5f, c.y + kr, true);
         g.setGradientFill(body);
         g.fillEllipse(c.x - kr, c.y - kr, 2 * kr, 2 * kr);
-        g.setColour(juce::Colours::white.withAlpha(0.10f));
-        g.drawEllipse(c.x - kr, c.y - kr, 2 * kr, 2 * kr, 0.8f);
+        for (int i = 0; i < 40; i++) {
+            float an = (float)i / 40.0f * 2.0f * pi, lit = 0.5f + 0.5f * std::cos(an + 2.3f);
+            g.setColour(juce::Colours::white.withAlpha(0.025f + 0.07f * lit));
+            g.drawLine(c.x + std::cos(an) * kr * 0.86f, c.y + std::sin(an) * kr * 0.86f, c.x + std::cos(an) * kr * 0.99f, c.y + std::sin(an) * kr * 0.99f, 0.8f);
+        }
+        float tr = kr * 0.66f;
+        juce::ColourGradient face(juce::Colour(0xffb9bcc0), c.x - tr * 0.7f, c.y - tr * 0.7f, juce::Colour(0xff55595e), c.x + tr * 0.7f, c.y + tr * 0.8f, false);
+        g.setGradientFill(face);
+        g.fillEllipse(c.x - tr, c.y - tr, 2 * tr, 2 * tr);
+        for (int i = 0; i < 28; i++) {
+            float an = (float)i / 28.0f * 2.0f * pi, l = std::pow(0.5f + 0.5f * std::cos(an + 2.35f), 3.0f);
+            g.setColour(juce::Colours::white.withAlpha(0.10f * l));
+            g.drawLine(c.x, c.y, c.x + std::cos(an) * tr, c.y + std::sin(an) * tr, 1.4f);
+        }
+        g.setColour(juce::Colours::black.withAlpha(0.7f));
+        g.drawEllipse(c.x - tr, c.y - tr, 2 * tr, 2 * tr, 0.9f);
         float a = a1 - pi * 0.5f;
+        g.setColour(juce::Colour(0xff15171a));
+        g.drawLine(c.x + std::cos(a) * tr * 0.15f, c.y + std::sin(a) * tr * 0.15f, c.x + std::cos(a) * tr * 0.92f, c.y + std::sin(a) * tr * 0.92f, 1.6f);
         g.setColour(TXT);
-        g.drawLine(c.x + std::cos(a) * kr * 0.2f, c.y + std::sin(a) * kr * 0.2f, c.x + std::cos(a) * kr * 0.92f, c.y + std::sin(a) * kr * 0.92f, 2.0f);
+        g.drawLine(c.x + std::cos(a) * kr * 0.70f, c.y + std::sin(a) * kr * 0.70f, c.x + std::cos(a) * kr * 0.97f, c.y + std::sin(a) * kr * 0.97f, 2.0f);
     }
     void mouseDown(const juce::MouseEvent &e) override
     {

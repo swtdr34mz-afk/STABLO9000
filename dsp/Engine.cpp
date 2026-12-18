@@ -27,8 +27,8 @@ Engine::Engine()
     sinT.resize(TBL / 2);
     rev.resize(TBL);
     for (int i = 0; i < TBL / 2; i++) {
-        cosT[(size_t)i] = (float)std::cos(2.0 * M_PI * i / TBL);
-        sinT[(size_t)i] = (float)std::sin(2.0 * M_PI * i / TBL);
+        cosT[(size_t)i] = (float)std::cos(6.283185307179586 * i / TBL);
+        sinT[(size_t)i] = (float)std::sin(6.283185307179586 * i / TBL);
     }
     int bits = 0;
     while ((1 << bits) < TBL)
