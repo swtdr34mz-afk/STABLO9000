@@ -18,6 +18,6 @@ Parameter auf einer Seite. Bild: `cmake -B build -DSTB_JUCE_DIR=… -DSTB_SNAPSH
 
 **Offen / nächste Schritte:**
 - Tom: Klang und GUI ansehen (Windows-Testversion aus dem PR-Build).
-- GUI-Feinschliff nach F1VE-Standard: Knöpfe/Fader als Sprites mit mehr Material, Glow der Tasten, Spiral-/Notationsdruck verfeinern, Wave-Preview der Stimme fehlt noch.
+- GUI-Feinschliff 1 erledigt (Wave-Preview, Knopf-Rand im Lampenlicht, Staub im Rändel, Faderkappen mit Schmutz und leicht versetzt, OCTAVE ohne Kappe). Weiter nach Toms Rückmeldung.
 - Manual (content.py), Tooltips aus dem Manual, Homepage-Karte, Mac-Icon (Kurzform STBL), MPE-Test mit Osmose.
 - Nicht umgesetzt vom Original: 32 Gesten-CV-Puffer (im Plugin übernimmt das die DAW-Automation), MIDI-Matrix, Tuning-Speicher per Lock-Halten.

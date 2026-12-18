@@ -90,7 +90,8 @@ constexpr float DATAX = 104, DATAY = 246, DATAR = 30;
 constexpr float MAX = 212, MBX = 284, MROW = 230, LROW = 300;               /* MORPH a / b, LOCK / DICE */
 constexpr float LOOPX = 82, LOOPY = 318;
 constexpr float VX0 = 412, VDX = 62, VSELY = 96, VMULY = 312;              /* the voices */
-constexpr float SPX = 567, SPY = 206;                                       /* the spiral */
+constexpr float SPX = 450, SPY = 206;                                       /* the spiral */
+constexpr float WVX = 524, WVY = 150, WVW = 202, WVH = 112;                 /* the wave preview */
 constexpr float PX = 800, PY = 48, PS = 250;                                /* the physics screen */
 constexpr float BALLX0 = 825, BALLDX = 50, BALLY = 334;
 constexpr float SPDX = 1092, SPDY = 262;
@@ -187,6 +188,26 @@ public:
         g.fillEllipse(c.x - tr * 0.62f, c.y - tr * 0.70f, tr * (0.9f + 0.3f * jx), tr * 0.55f);
         g.setColour(juce::Colours::black.withAlpha(0.55f));
         g.drawEllipse(c.x - tr, c.y - tr, 2 * tr, 2 * tr, 0.8f);
+        /* the cap's edge catches the lamp (up left) in one soft arc; the skirt's rim another, fainter */
+        {
+            juce::Path arc;
+            arc.addCentredArc(c.x, c.y, tr - 0.8f, tr - 0.8f, 0.0f, -2.2f, -0.6f, true);
+            g.setColour(juce::Colours::white.withAlpha(0.16f + 0.06f * jx));
+            g.strokePath(arc, juce::PathStrokeType(1.2f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+            juce::Path rim;
+            rim.addCentredArc(c.x, c.y, r - 0.6f, r - 0.6f, 0.0f, -2.5f, -0.3f, true);
+            g.setColour(juce::Colours::white.withAlpha(0.08f));
+            g.strokePath(rim, juce::PathStrokeType(1.0f));
+        }
+        /* dust settled in the knurl, more on the side away from the hands */
+        {
+            juce::Random rd((juce::int64)(getX() * 131 + getY()));
+            for (int i = 0; i < 26; i++) {
+                float a = rd.nextFloat() * juce::MathConstants<float>::twoPi, rr = r * (0.82f + 0.15f * rd.nextFloat());
+                g.setColour(juce::Colour(0xffcfc8b4).withAlpha(0.10f + 0.18f * rd.nextFloat() * (0.5f + 0.5f * std::sin(a))));
+                g.fillEllipse(c.x + std::cos(a) * rr - 0.5f, c.y + std::sin(a) * rr - 0.5f, 1.0f + rd.nextFloat(), 1.0f);
+            }
+        }
         /* the line */
         float a = ang - juce::MathConstants<float>::halfPi;
         juce::Path line;
@@ -281,7 +302,21 @@ public:
         float cx = (float)getWidth() * 0.5f;
         float y = 2.0f + travel() * (1.0f - frac);
         float jx = jitter(getX(), 0, 3), jy = jitter(getX(), 0, 4);
-        juce::Rectangle<float> cap(cx - CAPW * 0.5f, y, CAPW, CAPH);
+        juce::Rectangle<float> cap(cx - CAPW * 0.5f + (jx - 0.5f) * 0.9f, y, CAPW, CAPH);
+        if (bareStem) {
+            /* the lost cap: the chrome stem alone, a little bent light on it */
+            juce::Rectangle<float> st(cx - 4.0f, y + CAPH * 0.5f - 5.0f, 8.0f, 10.0f);
+            g.setColour(juce::Colours::black.withAlpha(0.4f));
+            g.fillRect(st.translated(1.5f, 2.0f));
+            juce::ColourGradient ch(juce::Colour(0xffe9ecef), st.getX(), st.getY(), juce::Colour(0xff5c6166), st.getRight(), st.getY(), false);
+            ch.addColour(0.35, juce::Colour(0xffffffff));
+            ch.addColour(0.6, juce::Colour(0xff8c9196));
+            g.setGradientFill(ch);
+            g.fillRect(st);
+            g.setColour(juce::Colours::black.withAlpha(0.5f));
+            g.drawRect(st, 0.6f);
+            return;
+        }
         /* its shadow down right, inside the part */
         g.setColour(juce::Colours::black.withAlpha(0.35f));
         g.fillRoundedRectangle(cap.translated(2.0f, 3.0f), 4.0f);
@@ -303,7 +338,12 @@ public:
         g.fillEllipse(cap.getX() + 5.0f + 6.0f * jx, cap.getY() + 2.5f, 9.0f, 4.0f);
         g.setColour(juce::Colours::black.withAlpha(0.6f));
         g.drawRoundedRectangle(cap, 4.5f, 0.8f);
+        /* grime in the corners of the cap, where no thumb gets */
+        g.setColour(juce::Colour(0xff2a2418).withAlpha(0.28f + 0.2f * jy));
+        g.fillEllipse(cap.getX() + 1.5f, cap.getBottom() - 4.0f, 4.0f, 2.2f);
+        g.fillEllipse(cap.getRight() - 5.5f, cap.getBottom() - 4.0f, 4.0f, 2.2f);
     }
+    bool bareStem = false;
     void mouseDown(const juce::MouseEvent &e) override
     {
         int p = which();
@@ -596,6 +636,107 @@ private:
     juce::String shown = "?";
     bool lcd;
     float sz;
+};
+
+/* ------------------------------------------------------------------------- the wave preview --- */
+/* the chosen voice's wave, worked out from its sliders (as the Programma app's preview): the odd part, the even part
+ * and the sum (or, with MULTIPLY, the product), and under it the first partials as a comb */
+class Wave : public juce::Component, public Panel::Live
+{
+public:
+    explicit Wave(Panel &pn) : panel(pn) {}
+    swtd::Found tip() const { return {nullptr, "WAVE PREVIEW"}; }
+    void poll() override
+    {
+        int v = panel.voice, sig = v;
+        for (int k = 0; k < NVP - 1; k++)
+            sig = sig * 131 + panel.proc.value(vp(v, k));
+        if (sig != shown) {
+            shown = sig;
+            repaint();
+        }
+    }
+    void paint(juce::Graphics &g) override
+    {
+        auto all = getLocalBounds().toFloat();
+        g.setColour(pal().bezel);
+        g.fillRoundedRectangle(all, 5.0f);
+        auto r = all.reduced(5.0f);
+        g.setColour(juce::Colour(0xff06100e));
+        g.fillRoundedRectangle(r, 2.5f);
+        const int v = panel.voice;
+        float odd = panel.proc.value(vp(v, VP_ODD)) / 127.0f, even = panel.proc.value(vp(v, VP_EVEN)) / 127.0f;
+        int m = juce::jmin(partialsOf(panel.proc.value(vp(v, VP_PART))), 96);
+        float e = 1.0f - panel.proc.value(vp(v, VP_TILT)) / 64.0f;
+        bool mult = panel.proc.value(vp(v, VP_MULT)) != 0;
+        float oa = std::pow(odd, 1.3f), ea = std::pow(even, 1.3f);
+        std::vector<float> amp((size_t)m + 1, 0.0f);
+        if (m >= 1)
+            amp[1] = 1.0f;
+        for (int k = 2; k <= m; k++)
+            amp[(size_t)k] = ((k & 1) ? oa : ea) * std::pow((float)k, -e);
+        /* two cycles across the screen */
+        const int N = 220;
+        std::vector<float> wo(N), we(N), w(N);
+        float pk = 1e-6f, po = 1e-6f, pe = 1e-6f;
+        for (int i = 0; i < N; i++) {
+            float x = 2.0f * (float)i / (float)(N - 1);
+            float so = 0.0f, se = 0.0f;
+            for (int k = 1; k <= m; k++) {
+                float s = amp[(size_t)k] * std::sin(juce::MathConstants<float>::twoPi * (float)k * x);
+                if (k == 1) { so += s; se += s; }
+                else if (k & 1) so += s;
+                else se += s;
+            }
+            wo[(size_t)i] = so;
+            we[(size_t)i] = se;
+            w[(size_t)i] = mult ? so * se : so + se - std::sin(juce::MathConstants<float>::twoPi * x);
+            pk = juce::jmax(pk, std::abs(w[(size_t)i]));
+            po = juce::jmax(po, std::abs(so));
+            pe = juce::jmax(pe, std::abs(se));
+        }
+        auto plot = r.withTrimmedBottom(20.0f).reduced(6.0f, 6.0f);
+        g.setColour(juce::Colour(0xff4ce8b4).withAlpha(0.08f));
+        g.drawHorizontalLine((int)plot.getCentreY(), plot.getX(), plot.getRight());
+        g.drawVerticalLine((int)plot.getCentreX(), plot.getY(), plot.getBottom());
+        auto line = [&](const std::vector<float> &y, float peak, juce::Colour c, float th) {
+            juce::Path p;
+            for (int i = 0; i < N; i++) {
+                float px = plot.getX() + plot.getWidth() * (float)i / (float)(N - 1);
+                float py = plot.getCentreY() - y[(size_t)i] / peak * plot.getHeight() * 0.45f;
+                if (i == 0) p.startNewSubPath(px, py); else p.lineTo(px, py);
+            }
+            g.setColour(c.withAlpha(c.getFloatAlpha() * 0.35f));
+            g.strokePath(p, juce::PathStrokeType(th + 2.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+            g.setColour(c);
+            g.strokePath(p, juce::PathStrokeType(th, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        };
+        line(wo, po, juce::Colour(0xffc08cff).withAlpha(0.45f), 0.8f);
+        line(we, pe, juce::Colour(0xffe8e2ff).withAlpha(0.35f), 0.8f);
+        line(w, pk, pal().phosphor, 1.3f);
+        /* the comb: the first 48 partials */
+        auto comb = r.removeFromBottom(18.0f).reduced(6.0f, 3.0f);
+        float maxA = 1.0f;
+        int nb = 48;
+        float bw = comb.getWidth() / (float)nb;
+        for (int k = 1; k <= nb; k++) {
+            float a = k <= m ? amp[(size_t)k] / maxA : 0.0f;
+            float h = comb.getHeight() * juce::jlimit(0.0f, 1.0f, std::sqrt(a));
+            g.setColour(((k & 1) ? juce::Colour(0xffc08cff) : juce::Colour(0xffe8e2ff)).withAlpha(k <= m ? 0.75f : 0.12f));
+            g.fillRect(comb.getX() + bw * (float)(k - 1) + 0.5f, comb.getBottom() - juce::jmax(1.0f, h), juce::jmax(1.0f, bw - 1.2f), juce::jmax(1.0f, h));
+        }
+        g.setFont(font(3, 10.0f));
+        g.setColour(pal().phosphor.withAlpha(0.7f));
+        g.drawText("V" + juce::String(v + 1) + (mult ? " x" : ""), r.reduced(6.0f, 3.0f), juce::Justification::topRight);
+        juce::ColourGradient refl(juce::Colours::white.withAlpha(0.06f), r.getX(), r.getY(), juce::Colours::white.withAlpha(0.0f), r.getX(),
+                                  r.getCentreY(), false);
+        g.setGradientFill(refl);
+        g.fillRoundedRectangle(r, 2.5f);
+    }
+
+private:
+    Panel &panel;
+    int shown = -1;
 };
 
 /* ------------------------------------------------------------------------ the physics screen --- */
@@ -1022,6 +1163,11 @@ void Panel::build()
         btn(x, VMULY, "MULTIPLY " + juce::String(v + 1), [=] { toggle(vp(v, VP_MULT)); })->param = proc.param(vp(v, VP_MULT));
     }
 
+    {
+        auto *w = add<Wave>(*this);
+        w->setBounds((int)WVX, (int)WVY, (int)WVW, (int)WVH);
+    }
+
     /* ---- PHYSICS: the screen, the five balls' RUN, SPEED, ON */
     {
         auto *ph = add<Physics>(*this);
@@ -1101,6 +1247,11 @@ void Panel::build()
            [this](int i) { return juce::String(ENVN[proc.value(ep(envGroup, EP_MODE))][i]); });
     static const char *const HARN[6] = {"ODD", "EVEN", "PARTIALS", "TILT", "TUNING", "OCTAVE"};
     faders(HARX0, 6, [this](int i) { return vp(voice, i); }, [](int i) { return juce::String(HARN[i]); });
+    /* one cap lost on stage: OCTAVE plays on the bare stem (the least touched fader) */
+    for (auto &c : parts)
+        if (auto *f = dynamic_cast<Fader *>(c.get()))
+            if (f->getX() == (int)(HARX0 + SLDX * 5 - 18))
+                f->bareStem = true;
     faders(DSPX0, 6, [](int i) { return i < 4 ? P_DSP_1 + i : i == 4 ? P_DSP_FILTER : P_DSP_MIX; },
            [this](int i) {
                if (i >= 4)
@@ -1183,24 +1334,34 @@ static void paintPrint(juce::Graphics &g, std::vector<juce::Rectangle<float>> *b
                    juce::Justification::centredLeft);
     }
     /* the voices and the spiral */
-    title("VOICE", SPX, 50, VX0 - 30, 36, VX0 + VDX * 5 + 30, 360);
+    title("VOICE", VX0 + VDX * 2.5f, 50, VX0 - 30, 36, VX0 + VDX * 5 + 30, 360);
     for (int v = 0; v < NVOICE; v++)
         label(juce::String(v + 1), VX0 + VDX * v, VSELY + 22, 11.0f);
-    label("MULTIPLY", SPX, VMULY + 25);
+    label("MULTIPLY", VX0 + VDX * 2.5f, VMULY + 25);
     g.setColour(ink.withAlpha(0.8f));
-    for (int k = 0; k < 7; k++) {
-        float r = 13.0f + 10.0f * (float)k;
+    for (int k = 0; k < 5; k++) {
+        float r = 10.0f + 9.0f * (float)k;
         juce::Path p;
         p.addCentredArc(SPX + 2.0f * (float)k, SPY, r, r, 0.0f, 0.35f, juce::MathConstants<float>::twoPi + 0.15f, true);
         g.strokePath(p, juce::PathStrokeType(1.05f));
     }
     g.fillEllipse(SPX - 2.5f, SPY - 2.5f, 5.0f, 5.0f);
-    g.drawLine(VX0 - 18, SPY, VX0 + VDX * 5 + 18, SPY, 1.0f);
+    g.drawLine(VX0 - 18, SPY, WVX - 6, SPY, 1.0f);
+    /* a dotted thread from the spiral's eye down to MULTIPLY, as the original's diagrams run into their buttons */
+    {
+        juce::Path th;
+        th.startNewSubPath(SPX, SPY);
+        th.cubicTo(SPX + 30, SPY + 40, VX0 + VDX - 30, VMULY - 60, VX0 + VDX, VMULY - 34);
+        juce::Path dashed;
+        const float dl[2] = {2.0f, 3.5f};
+        juce::PathStrokeType(0.9f).createDashedStroke(dashed, th, dl, 2);
+        g.fillPath(dashed);
+    }
+    label("wave preview", WVX + WVW * 0.5f, WVY + WVH + 11, 9.5f);
     g.setFont(font(0, 12.0f));
-    const char *marks[6] = {"e\xe2\x82\x81", "f\xe2\x82\x82", "\xc6\x92\xe2\x82\x82\xe2\x82\x99", "c\xe2\x82\x82\xe2\x82\x99", "e\xe2\x82\x82",
-                            "f\xe2\x82\x81"};
-    const float mx[6] = {VX0 - 10, VX0 + 40, SPX - 62, SPX + 52, VX0 + VDX * 5 - 50, VX0 + VDX * 5 + 2};
-    for (int i = 0; i < 6; i++)
+    const char *marks[6] = {"e\xe2\x82\x81", "f\xe2\x82\x82", "\xc6\x92\xe2\x82\x82\xe2\x82\x99", "", "", ""};
+    const float mx[1] = {VX0 - 22};
+    for (int i = 0; i < 1; i++)
         g.drawText(juce::CharPointer_UTF8(marks[i]), juce::Rectangle<float>(mx[i], SPY - 19, 30, 16), juce::Justification::centredLeft);
     /* the physics */
     title("PHYSICS", PX + PS * 0.5f, BALLY + 26, PX - 14, PY - 14, SPDX + 30, BALLY + 40);
@@ -1476,6 +1637,7 @@ StbEditor::StbEditor(StbProcessor &p)
         if (auto *k = dynamic_cast<Seg *>(&c)) return k->tip();
         if (auto *k = dynamic_cast<Strip *>(&c)) return k->tip();
         if (auto *k = dynamic_cast<Physics *>(&c)) return k->tip();
+        if (auto *k = dynamic_cast<Wave *>(&c)) return k->tip();
         return {};
     });
     if (welcome::pending("STABLO9000")) {
