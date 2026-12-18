@@ -283,6 +283,106 @@ int main()
         CHECK(r.finite && r.peak <= 0.7080f, "high note: peak %f", r.peak);
         delete e;
     }
+    /* HARMONIC DRAW: a pure sine with the 3rd partial drawn in; the drawing starts from the sliders */
+    {
+        Program p = init();
+        p.p[vp(0, VP_ODD)] = 0;
+        p.p[vp(0, VP_EVEN)] = 0;
+        auto *e = fresh(p);
+        e->noteOn(57, 1.0f);
+        render(*e, 0.05);
+        e->drawMode(0, 1);
+        float a[8];
+        e->spectrum(0, a, 8);
+        CHECK(a[1] > 0.99f && a[3] < 0.01f, "draw from sliders: %f %f", a[1], a[3]);
+        e->drawSet(0, 2, 255);
+        e->spectrum(0, a, 8);
+        CHECK(a[3] > 0.99f && a[2] < 0.01f, "draw: 3rd %f 2nd %f", a[3], a[2]);
+        auto r = render(*e, 0.3);
+        /* the 3rd partial (660 Hz) in the sound */
+        double c3 = 0, s3 = 0, c1 = 0, s1 = 0;
+        for (size_t i = r.l.size() / 2; i < r.l.size(); i++) {
+            double w = 6.283185307179586 * (double)i / SR;
+            c3 += r.l[i] * std::cos(w * 660.0);
+            s3 += r.l[i] * std::sin(w * 660.0);
+            c1 += r.l[i] * std::cos(w * 220.0);
+            s1 += r.l[i] * std::sin(w * 220.0);
+        }
+        double h3 = std::sqrt(c3 * c3 + s3 * s3), h1 = std::sqrt(c1 * c1 + s1 * s1);
+        CHECK(h3 > 0.5 * h1 && r.finite && r.peak <= 0.7080f, "draw heard: %f / %f", h3, h1);
+        e->drawMode(0, 0);
+        e->spectrum(0, a, 8);
+        CHECK(a[3] < 0.01f, "draw off");
+        delete e;
+    }
+    /* GESTURE: armed, the first move records one bar, then it loops; depth 0: the knob again */
+    {
+        Program p = init();
+        auto *e = fresh(p);
+        e->host(false, 0.0, 120.0, false);
+        e->gesture(0, Engine::G_REC, 0);
+        CHECK(e->gestureState(0) == 1, "gesture armed %d", e->gestureState(0));
+        const int P = vp(1, VP_TILT);
+        for (int i = 0; i < 40; i++) {
+            e->setParam(P, -64 + i * 3);
+            render(*e, 0.05);
+        }
+        render(*e, 0.1);
+        e->noteOn(60, 1.0f);
+        CHECK(e->gestureState(0) == 3 && e->program().seq.gDest[0] == destOf(P) + 1, "gesture recorded %d", e->gestureState(0));
+        e->setParam(P, 0);
+        float lo = 1e9f, hi = -1e9f;
+        for (int i = 0; i < 40; i++) {
+            render(*e, 0.05);
+            lo = std::min(lo, e->effective(1, VP_TILT));
+            hi = std::max(hi, e->effective(1, VP_TILT));
+        }
+        CHECK(hi - lo > 80.0f, "gesture plays: %f .. %f", lo, hi);
+        e->gesture(0, Engine::G_DEPTH, 0);
+        render(*e, 0.05);
+        CHECK(std::fabs(e->effective(1, VP_TILT)) < 0.5f, "gesture depth 0: %f", e->effective(1, VP_TILT));
+        e->gesture(0, Engine::G_CLEAR, 0);
+        CHECK(e->gestureState(0) == 0, "gesture cleared");
+        delete e;
+    }
+    /* BOUNCE: SYNC'd balls hit on the beat grid; free balls with every action and collisions stay finite */
+    {
+        Program p = init();
+        p.p[P_PHYS_ON] = 1;
+        p.p[P_PHYS_SYNC] = 1;
+        p.p[P_PHYS_SPEED] = 74;   /* (a crossing a beat) */
+        p.p[P_BOUNCE] = 1;
+        p.p[bp(0, BP_RUN)] = 1;
+        auto *e = fresh(p);
+        e->host(false, 0.0, 120.0, false);
+        render(*e, 4.0);
+        int h = e->ballHits(0);
+        CHECK(h >= 10 && h <= 14, "sync hits in 8 beats: %d", h);
+        delete e;
+        Program q = init();
+        q.p[P_PHYS_ON] = 1;
+        q.p[P_PHYS_SPEED] = 127;
+        q.p[P_BOUNCE] = 1;
+        q.p[P_BOUNCE_ACT] = BA_ALL;
+        q.p[P_MORPH_ON] = 1;
+        for (int b = 0; b < NBALL; b++)
+            q.p[bp(b, BP_RUN)] = 1;
+        q.p[vp(0, VP_ODD)] = 100;
+        q.p[vp(0, VP_PART)] = 127;
+        e = fresh(q);
+        e->captureMorph(0);
+        e->setParam(vp(0, VP_TILT), 60);
+        e->captureMorph(1);
+        for (int k : {36, 48, 60, 72})
+            e->noteOn(k, 1.0f);
+        auto r = render(*e, 3.0);
+        int all = 0;
+        for (int b = 0; b < NBALL; b++)
+            all += e->ballHits(b);
+        CHECK(all > 20 && r.finite && r.peak <= 0.7080f && r.rms > 0.01f, "bounce free: hits %d peak %f", all, r.peak);
+        delete e;
+    }
+
     /* the partials: 1 .. 580 */
     CHECK(partialsOf(0) == 1 && partialsOf(127) == 580, "partials %d %d", partialsOf(0), partialsOf(127));
 

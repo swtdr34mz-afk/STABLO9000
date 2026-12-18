@@ -53,7 +53,8 @@ public:
     void setValue(int p, int v);                 /* (from the editor: a gesture, the host told) */
 
     /* the panel's commands to the engine (any thread; done at the next block) */
-    enum Cmd { C_RECORD, C_REST, C_TIE, C_BACK, C_HOLD, C_CHORD, C_PANIC, C_ACCENT, C_STEP, C_SETNOTE, C_SETACC, C_SETLEN, C_MORPH, C_LOOP };
+    enum Cmd { C_RECORD, C_REST, C_TIE, C_BACK, C_HOLD, C_CHORD, C_PANIC, C_ACCENT, C_STEP, C_SETNOTE, C_SETACC, C_SETLEN, C_MORPH, C_LOOP, C_DRAW, C_DRAWMODE, C_GEST };
+    /* (the packed values: C_DRAW voice << 16 | partial << 8 | level; C_DRAWMODE voice << 4 | op; C_GEST lane << 12 | op << 8 | value) */
     void command(Cmd c, int v = 0);
 
     /* what the engine shows (the editor's LEDs and display) */
@@ -61,6 +62,8 @@ public:
     std::atomic<int> voiceNote[f5::NOSC] = {};
     std::atomic<float> ballX[f5::NBALL] = {}, ballY[f5::NBALL] = {};
     std::atomic<int> looperState{0};
+    std::atomic<int> gestState[f5::NGEST]{}, ballHits[f5::NBALL]{};
+    std::atomic<float> gestPhase[f5::NGEST]{};
     std::atomic<float> warmNow{0.0f};
     bool warmedUp = false;
     std::atomic<bool> overloadNow{false};

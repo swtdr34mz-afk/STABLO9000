@@ -226,8 +226,10 @@ bool StbProcessor::programFromXml(const juce::XmlElement &x, Program &p)
     for (int i = 0; i < NPARAM; i++)
         p.p[i] = (int16_t)juce::jlimit(PARAMS[i].lo, PARAMS[i].hi, x.getIntAttribute(PARAMS[i].id, PARAMS[i].def));
     juce::MemoryBlock mb;
-    if (mb.fromBase64Encoding(x.getStringAttribute("seq")) && mb.getSize() == sizeof p.seq)
-        std::memcpy(&p.seq, mb.getData(), sizeof p.seq);
+    /* (a program from an older version has a shorter block: the rest, DRAW and GESTURE, stays empty) */
+    seqClear(p.seq);
+    if (mb.fromBase64Encoding(x.getStringAttribute("seq")) && mb.getSize() > 0 && mb.getSize() <= sizeof p.seq)
+        std::memcpy(&p.seq, mb.getData(), mb.getSize());
     if (p.seq.length > SEQ_STEPS)
         p.seq.length = SEQ_STEPS;
     return true;
@@ -439,6 +441,9 @@ void StbProcessor::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiBuff
             case C_PANIC: engine.panic(); clearHeld(); break;
             case C_MORPH: engine.captureMorph(c.v); break;
             case C_LOOP: engine.looperPress(); break;
+            case C_DRAW: engine.drawSet((c.v >> 16) & 255, (c.v >> 8) & 255, c.v & 255); break;
+            case C_DRAWMODE: engine.drawMode(c.v >> 4, c.v & 15); break;
+            case C_GEST: engine.gesture((c.v >> 12) & 15, (c.v >> 8) & 15, c.v & 255); break;
             default: break;
             }
         };
@@ -506,6 +511,12 @@ void StbProcessor::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiBuff
         ballY[b].store(engine.ballY(b), std::memory_order_relaxed);
     }
     looperState.store(engine.looperState(), std::memory_order_relaxed);
+    for (int l = 0; l < f5::NGEST; l++) {
+        gestState[l].store(engine.gestureState(l), std::memory_order_relaxed);
+        gestPhase[l].store(engine.gesturePhase(l), std::memory_order_relaxed);
+    }
+    for (int b = 0; b < f5::NBALL; b++)
+        ballHits[b].store(engine.ballHits(b), std::memory_order_relaxed);
     seqStepNow.store(engine.seqStep(), std::memory_order_relaxed);
     recStepNow.store(engine.seqRecStep(), std::memory_order_relaxed);
     seqTransNow.store(engine.seqTransposition(), std::memory_order_relaxed);

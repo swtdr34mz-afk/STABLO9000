@@ -4,6 +4,7 @@
 #include "WindowSize.h"
 #include "PanelDialog.h"
 #include "StudioView.h"
+#include "GestureMenu.h"
 #include <BinaryData.h>
 #include <cmath>
 
@@ -147,6 +148,8 @@ constexpr float ENVX0 = 82, HARX0 = 432, DSPX0 = 900;
 constexpr float MORX = 1356, MORY = 478, VOLY = 596, KR = 27, JACKX = 1436;
 constexpr float GRPY = 718, GRP1X = 70, GRP2X = 176, CYCX = 300;
 constexpr float FINX = 1182, STUX = 1236, PHOX = 1290, BTNY = 712;
+constexpr float GESX0 = 712, GESDX = 48;                                    /* GESTURE: four lanes, on the bottom row */
+constexpr float BNCX = 934, HITX = 990, HITLED0 = 1028, SYNX = 1112;         /* BOUNCE, what a hit does, SYNC */
 } // namespace Lay
 
 /* ===================================================================================== the parts === */
@@ -743,6 +746,14 @@ public:
         int v = panel.voice, sig = v;
         for (int k = 0; k < NVP - 1; k++)
             sig = sig * 131 + panel.proc.value(vp(v, k));
+        auto q = panel.proc.seqCopy();
+        if (!dragging) {
+            drawOn = q.drawOn[v] != 0;
+            std::memcpy(dr, q.draw[v], sizeof dr);
+        }
+        sig = sig * 3 + (drawOn ? 1 : 0);
+        for (int k = 0; k < NDRAW; k++)
+            sig = sig * 31 + dr[k];
         if (sig != shown) {
             shown = sig;
             repaint();
@@ -767,6 +778,15 @@ public:
             amp[1] = 1.0f;
         for (int k = 2; k <= m; k++)
             amp[(size_t)k] = ((k & 1) ? oa : ea) * std::pow((float)k, -e);
+        if (drawOn) {
+            /* HARMONIC DRAW: the first 48 as drawn */
+            m = juce::jmax(m, NDRAW);
+            amp.resize((size_t)m + 1, 0.0f);
+            for (int k = 1; k <= NDRAW; k++) {
+                float a = dr[k - 1] / 255.0f;
+                amp[(size_t)k] = a * a;
+            }
+        }
         /* two cycles across the screen */
         const int N = 220;
         std::vector<float> wo(N), we(N), w(N);
@@ -788,6 +808,20 @@ public:
             pe = juce::jmax(pe, std::abs(se));
         }
         auto plot = r.withTrimmedBottom(20.0f).reduced(6.0f, 6.0f);
+        if (drawOn) {
+            /* the bars to draw on, the wave faint over them */
+            auto ba = barArea();
+            float bw = ba.getWidth() / (float)NDRAW;
+            for (int k = 0; k < NDRAW; k++) {
+                float h = ba.getHeight() * dr[k] / 255.0f;
+                auto bar = juce::Rectangle<float>(ba.getX() + bw * (float)k + 0.4f, ba.getBottom() - juce::jmax(1.0f, h), juce::jmax(1.0f, bw - 1.0f),
+                                                  juce::jmax(1.0f, h));
+                g.setColour(pal().phosphor.withAlpha(((k + 1) & 1) ? 0.55f : 0.32f));
+                g.fillRect(bar);
+                g.setColour(pal().phosphor.withAlpha(0.95f));
+                g.fillRect(bar.withHeight(1.2f));
+            }
+        }
         g.setColour(juce::Colour(0xff4ce8b4).withAlpha(0.08f));
         g.drawHorizontalLine((int)plot.getCentreY(), plot.getX(), plot.getRight());
         g.drawVerticalLine((int)plot.getCentreX(), plot.getY(), plot.getBottom());
@@ -803,9 +837,11 @@ public:
             g.setColour(c);
             g.strokePath(p, juce::PathStrokeType(th, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
         };
-        line(wo, po, juce::Colour(0xffc08cff).withAlpha(0.45f), 0.8f);
-        line(we, pe, juce::Colour(0xffe8e2ff).withAlpha(0.35f), 0.8f);
-        line(w, pk, pal().phosphor, 1.3f);
+        if (!drawOn) {
+            line(wo, po, juce::Colour(0xffc08cff).withAlpha(0.45f), 0.8f);
+            line(we, pe, juce::Colour(0xffe8e2ff).withAlpha(0.35f), 0.8f);
+        }
+        line(w, pk, drawOn ? juce::Colour(0xffe8e2ff).withAlpha(0.32f) : pal().phosphor, drawOn ? 0.8f : 1.3f);
         /* the comb: the first 48 partials */
         auto comb = r.removeFromBottom(18.0f).reduced(6.0f, 3.0f);
         float maxA = 1.0f;
@@ -820,12 +856,85 @@ public:
         g.setFont(font(3, 10.0f));
         g.setColour(pal().phosphor.withAlpha(0.7f));
         g.drawText("V" + juce::String(v + 1) + (mult ? " x" : ""), r.reduced(6.0f, 3.0f), juce::Justification::topRight);
+        /* the DRAW key in the screen's corner */
+        auto tag = drawTag();
+        g.setColour(pal().phosphor.withAlpha(drawOn ? 0.9f : 0.12f));
+        if (drawOn)
+            g.fillRoundedRectangle(tag, 2.0f);
+        else
+            g.drawRoundedRectangle(tag, 2.0f, 0.8f);
+        g.setColour(drawOn ? juce::Colour(0xff06100e) : pal().phosphor.withAlpha(0.7f));
+        g.drawText("DRAW", tag, juce::Justification::centred);
         glass(g, r, 2.5f, 1.0f);
     }
+    void mouseDown(const juce::MouseEvent &e) override
+    {
+        const int v = panel.voice;
+        if (e.mods.isPopupMenu()) {
+            juce::PopupMenu m;
+            m.addItem(1, "Draw", true, drawOn);
+            m.addItem(2, "Draw again from the sliders");
+            m.addItem(3, "Only the fundamental");
+            m.addItem(4, "Only the odd ones (1/k)");
+            m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this), [this, v](int r) {
+                if (r == 1)
+                    panel.proc.command(StbProcessor::C_DRAWMODE, v << 4 | (drawOn ? 0 : 1));
+                else if (r == 2)
+                    panel.proc.command(StbProcessor::C_DRAWMODE, v << 4 | 2);
+                else if (r == 3 || r == 4) {
+                    panel.proc.command(StbProcessor::C_DRAWMODE, v << 4 | 1);
+                    for (int k = 0; k < NDRAW; k++) {
+                        int h = k + 1, lvl = r == 3 ? (h == 1 ? 255 : 0) : ((h & 1) ? (int)std::lround(255.0 / std::sqrt((double)h)) : 0);
+                        panel.proc.command(StbProcessor::C_DRAW, v << 16 | k << 8 | lvl);
+                    }
+                }
+            });
+            return;
+        }
+        if (drawTag().expanded(3.0f).contains(e.position)) {
+            panel.proc.command(StbProcessor::C_DRAWMODE, v << 4 | (drawOn ? 0 : 1));
+            drawOn = !drawOn;
+            repaint();
+            return;
+        }
+        if (!drawOn)
+            return;
+        dragging = true;
+        lastK = -1;
+        paintAt(e.position);
+    }
+    void mouseDrag(const juce::MouseEvent &e) override
+    {
+        if (dragging)
+            paintAt(e.position);
+    }
+    void mouseUp(const juce::MouseEvent &) override { dragging = false; }
 
 private:
     Panel &panel;
     int shown = -1;
+    bool drawOn = false, dragging = false;
+    uint8_t dr[NDRAW] = {};
+    int lastK = -1, lastL = 0;
+    juce::Rectangle<float> drawTag() const { return getLocalBounds().toFloat().reduced(11.0f, 8.0f).withSize(34.0f, 13.0f); }
+    juce::Rectangle<float> barArea() const { return getLocalBounds().toFloat().reduced(5.0f).withTrimmedBottom(20.0f).reduced(6.0f, 6.0f).withTrimmedTop(12.0f); }
+    void paintAt(juce::Point<float> p)
+    {
+        auto ba = barArea();
+        int k = juce::jlimit(0, NDRAW - 1, (int)((p.x - ba.getX()) / ba.getWidth() * NDRAW));
+        int l = juce::jlimit(0, 255, (int)std::lround((ba.getBottom() - p.y) / ba.getHeight() * 255.0f));
+        int k0 = lastK < 0 ? k : lastK, l0 = lastK < 0 ? l : lastL;
+        int steps = std::abs(k - k0);
+        for (int i = 0; i <= steps; i++) {
+            int kk = k0 + (k > k0 ? i : -i);
+            int ll = steps ? l0 + (l - l0) * i / steps : l;
+            dr[kk] = (uint8_t)ll;
+            panel.proc.command(StbProcessor::C_DRAW, panel.voice << 16 | kk << 8 | ll);
+        }
+        lastK = k;
+        lastL = l;
+        repaint();
+    }
 };
 
 /* ------------------------------------------------------------------------ the physics screen --- */
@@ -859,6 +968,18 @@ public:
         for (int b = 0; b < NBALL; b++)
             sig = sig * 3 + panel.proc.value(bp(b, BP_RUN)) + (panel.proc.value(bp(b, BP_MAG)) ? 2 : 0);
         sig = sig * 2 + panel.proc.value(P_PHYS_ON);
+        sig = sig * 8 + panel.proc.value(P_BOUNCE) * 4 + panel.proc.value(P_PHYS_SYNC) * 2;
+        for (int b = 0; b < NBALL; b++) {
+            int h = panel.proc.ballHits[b].load();
+            if (h != hits[b]) {
+                hits[b] = h;
+                flash[b] = 1.0f;
+            }
+            if (flash[b] > 0.0f) {
+                flash[b] = flash[b] < 0.05f ? 0.0f : flash[b] * 0.72f;
+                any = true;
+            }
+        }
         if (any || sig != lastSig || picked != lastPicked) {
             lastSig = sig;
             lastPicked = picked;
@@ -905,6 +1026,12 @@ public:
             g.fillEllipse(x - 17.0f, y - 17.0f, 34.0f, 34.0f);
             g.setColour(col.withAlpha(alpha));
             g.fillEllipse(x - 4.8f, y - 4.8f, 9.6f, 9.6f);
+            if (flash[b] > 0.0f && run) {
+                /* BOUNCE: a hit rings out */
+                float rr = 6.0f + 14.0f * (1.0f - flash[b]);
+                g.setColour(juce::Colours::white.withAlpha(0.8f * flash[b]));
+                g.drawEllipse(x - rr, y - rr, rr * 2.0f, rr * 2.0f, 1.4f);
+            }
             if (b == picked) {
                 g.setColour(col.withAlpha(0.9f));
                 g.drawEllipse(x - 9.0f, y - 9.0f, 18.0f, 18.0f, 1.0f);
@@ -921,6 +1048,17 @@ public:
         if (!on)
             line = "PHYSICS OFF";
         g.drawText(line, r.reduced(7.0f, 4.0f), juce::Justification::bottomLeft);
+        if (on && (panel.proc.value(P_BOUNCE) || panel.proc.value(P_PHYS_SYNC))) {
+            static const char *const act[NBACT] = {"ENV", "MORPH", "SPARK", "ALL"};
+            static const char *const dv[7] = {"4 BAR", "2 BAR", "1 BAR", "1/2", "1/4", "1/8", "1/16"};
+            juce::String st;
+            if (panel.proc.value(P_PHYS_SYNC))
+                st << "SYNC " << dv[juce::jmin(6, panel.proc.value(P_PHYS_SPEED) * 7 / 128)];
+            if (panel.proc.value(P_BOUNCE))
+                st << (st.isEmpty() ? "" : "  ") << "BOUNCE " << act[panel.proc.value(P_BOUNCE_ACT)];
+            g.setColour(pal().phosphor.withAlpha(0.75f));
+            g.drawText(st, r.reduced(7.0f, 4.0f), juce::Justification::topRight);
+        }
         /* the glass: a soft, wide reflection from the lamp, the top a little brighter */
         glass(g, r, 1.0f, 1.2f);
         g.setColour(juce::Colours::black.withAlpha(0.5f));
@@ -986,6 +1124,8 @@ private:
     Panel &panel;
     std::vector<juce::Point<float>> trail[NBALL];
     int lastSig = -1, lastPicked = -1;
+    int hits[NBALL] = {};
+    float flash[NBALL] = {};
 };
 } // namespace
 
@@ -1027,6 +1167,8 @@ void Panel::stepProgram(int d)
     if (n > 0)
         proc.setCurrentProgram((juce::jlimit(0, n - 1, proc.getCurrentProgram()) + d + n) % n);
 }
+
+void Panel::gestureMenu(int l, juce::Component &at) { stbui::gestureMenu(proc, l, at); }
 
 void Panel::programMenu(juce::Rectangle<int> screen)
 {
@@ -1291,6 +1433,40 @@ void Panel::build()
     btn(ASGX, GRPY, "ASSIGN", [this] { proc.setValue(P_ASSIGN, (proc.value(P_ASSIGN) + 1) % NASSIGN); })->param = proc.param(P_ASSIGN);
     for (int m = 0; m < NASSIGN; m++)
         led(ASGLED0 + 24.0f * (float)m, GRPY, [this, m] { return proc.value(P_ASSIGN) == m ? 1.0f : 0.0f; }, white);
+
+    /* ---- GESTURE: a key a lane. Press, move a knob: one loop of it is recorded, then it plays in tempo. Press again:
+     * stop / play; right click: length, depth, target, clear */
+    for (int l = 0; l < NGEST; l++) {
+        const float x = GESX0 + GESDX * (float)l;
+        auto *ld = led(x, GRPY - 20, [this, l] {
+            double t = juce::Time::getMillisecondCounterHiRes() * 0.001;
+            switch (proc.gestState[l].load()) {
+            case 1: return std::fmod(t, 0.5) < 0.25 ? 1.0f : 0.15f;
+            case 2: return std::fmod(t, 0.16) < 0.08 ? 1.0f : 0.45f;
+            case 3: return 0.45f + 0.55f * (1.0f - proc.gestPhase[l].load());
+            case 4: return 0.22f;
+            default: return 0.0f;
+            }
+        }, white);
+        ld->colourFn = [this, l] { int st = proc.gestState[l].load(); return st == 1 || st == 2 ? juce::Colour(0xffff5a3c) : pal().glow(); };
+        auto *b = btn(x, GRPY, "GESTURE " + juce::String(l + 1), [this, l] {
+            int st = proc.gestState[l].load();
+            proc.command(StbProcessor::C_GEST, l << 12 | (st >= 3 ? f5::Engine::G_PLAY : f5::Engine::G_REC) << 8);
+        });
+        b->onRight = [this, l, b](const juce::MouseEvent &) { gestureMenu(l, *b); };
+    }
+
+    /* ---- BOUNCE: the balls' hits do something; HIT picks what; SYNC puts the balls on the beat */
+    led(BNCX, GRPY - 20, [this] { return proc.value(P_BOUNCE) ? 1.0f : 0.0f; }, white);
+    btn(BNCX, GRPY, "BOUNCE", [=] { toggle(P_BOUNCE); })->param = proc.param(P_BOUNCE);
+    btn(HITX, GRPY, "HIT", [this] { proc.setValue(P_BOUNCE_ACT, (proc.value(P_BOUNCE_ACT) + 1) % NBACT); })->param = proc.param(P_BOUNCE_ACT);
+    for (int m = 0; m < 3; m++)
+        led(HITLED0 + 24.0f * (float)m, GRPY, [this, m] {
+            int a = proc.value(P_BOUNCE_ACT);
+            return a == m || a == BA_ALL ? 1.0f : 0.0f;
+        }, white);
+    led(SYNX, GRPY - 20, [this] { return proc.value(P_PHYS_SYNC) ? 1.0f : 0.0f; }, white);
+    btn(SYNX, GRPY, "SYNC", [=] { toggle(P_PHYS_SYNC); })->param = proc.param(P_PHYS_SYNC);
     {
         auto *s = add<Seg>([this] { return juce::String(proc.value(P_DSP_ALGO) + 1); }, 1);
         s->setBounds((int)DSEGX, (int)DSEGY, (int)DSEGW, (int)DSEGH);
@@ -1486,6 +1662,17 @@ static void paintPrint(juce::Graphics &g, std::vector<juce::Rectangle<float>> *b
     for (int l = 0; l < 3; l++)
         label(juce::String("LOCATION ") + (char)('A' + l), LOCX[l], LOCY + LOCR + 15, 10.5f);
     label("ASSIGN", ASGX, GRPY + 21, 10.0f);
+    label("GESTURE", GESX0 - 64, GRPY, 10.5f);
+    for (int l = 0; l < NGEST; l++)
+        label(juce::String(l + 1), GESX0 + GESDX * l, GRPY + 21, 10.0f);
+    label("BOUNCE", BNCX, GRPY + 21, 10.0f);
+    label("HIT", HITX, GRPY + 21, 10.0f);
+    {
+        const char *hn[3] = {"E", "M", "S"};
+        for (int m = 0; m < 3; m++)
+            label(hn[m], HITLED0 + 24.0f * m, GRPY + 18, 10.0f);
+    }
+    label("SYNC", SYNX, GRPY + 21, 10.0f);
     const char *as[3] = {"P", "R", "C"};
     for (int m = 0; m < 3; m++)
         label(as[m], ASGLED0 + 24.0f * m, GRPY + 18, 10.0f);

@@ -25,6 +25,11 @@ public:
         virtual void poll() = 0;
     };
     int ball = 0;                                /* the ball the PHYSICS card edits */
+    void pollAll()
+    {
+        for (auto *l : live)
+            l->poll();
+    }
 
 private:
     void timerCallback() override;
