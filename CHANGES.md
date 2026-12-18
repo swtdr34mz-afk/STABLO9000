@@ -5,7 +5,9 @@ Discord post as they are; `[minor]` / `[major]` on a line for a bigger version s
 post), and leave VERSION alone. After the merge into main the release is made by itself (auto-release.yml).
 
 ## Unreleased
-- [minor] HARMONIC DRAW: draw the first 48 partials of a voice by hand - DRAW in the wave preview (or in each STUDIO strip), right click for presets.
+
+## 1.1
+- HARMONIC DRAW: draw the first 48 partials of a voice by hand - DRAW in the wave preview (or in each STUDIO strip), right click for presets.
 - GESTURE: four lanes on the bottom row. Press one, move a knob: one loop of that movement is recorded and plays in tempo (1/4 to 4 bars, depth, any target). STUDIO shows every lane with its curve.
 - BOUNCE: ball hits do something now - restart the envelopes, make the morph jump or flash in a partial. With BOUNCE on, the balls also collide.
 - SYNC: the balls run on the beat, SPEED sets how long a crossing takes (4 bars to 1/16), so the hits land on the grid.
