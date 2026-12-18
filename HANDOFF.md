@@ -19,6 +19,6 @@ Parameter auf einer Seite. Bild: `cmake -B build -DSTB_JUCE_DIR=… -DSTB_SNAPSH
 **Offen / nächste Schritte:**
 - Tom: Klang und GUI ansehen (Windows-Testversion aus dem PR-Build).
 - GUI modernisiert (18.12. nachmittags): Gummitasten mit Licht von innen statt Knopf + LED, eine Leuchtfarbe (Türkis 0xff44ead2) für Tasten, LEDs, Displays, Fader mit Lichtleiste im Schlitz und Graphit-Kappe mit Lichtleiter, Regler mit Alu-Deckel und Wert-Ring. Fehlende Faderkappe wieder raus. Danach: Glas-Spiegelung in allen Screens (glass()), Faderkappen leicht schief/versetzt, rechter Block luftiger (Voice Activity über den Voice-Tasten, ASSIGN unten in der Leiste). SPEED in der Physics-Reihe unter dem Screen, Spirale mittig zwischen execute und Wave-Preview.
-- Manual (content.py), Tooltips aus dem Manual, Homepage-Karte, Mac-Icon (Kurzform STBL), MPE-Test mit Osmose.
+- Manual, Homepage-Karte und Mac-Icon STBL erledigt (18.12.); Tooltips noch handgeschrieben (TipsText.h), MPE-Test mit Osmose offen.
 - Nicht umgesetzt vom Original: 32 Gesten-CV-Puffer (im Plugin übernimmt das die DAW-Automation), MIDI-Matrix, Tuning-Speicher per Lock-Halten.
 - STUDIO neu im D4WN-Look (18.12.): Voice-Strips mit eigener Welle, Ring-Knöpfen, MULTIPLY, LINK, Pegel; Karten ENVELOPES (Kurven), DSP CORE (Namen je Algorithmus, Beschreibung), PHYSICS (Screen + Ball-Tabs mit allen Einstellungen), GLOBAL.
