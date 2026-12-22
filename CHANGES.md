@@ -5,6 +5,8 @@ Discord post as they are; `[minor]` / `[major]` on a line for a bigger version s
 post), and leave VERSION alone. After the merge into main the release is made by itself (auto-release.yml).
 
 ## Unreleased
+- Fix: turning a knob or a fader writes one clean automation move, from the press to the release (it was many small ones); linked voices too. <!-- no-announce -->
+- The mouse wheel and trackpads step evenly. <!-- no-announce -->
 
 ## 1.2
 - MIDI Learn keeps the channel: the same CC on two channels can drive two controls (CH1 CC45 and CH2 CC45); CCs learned before still answer on every channel <!-- no-announce -->
