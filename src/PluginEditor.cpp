@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MPL-2.0
  * Copyright (C) 2026 swtdr34mz */
 #include "PluginEditor.h"
+#include "../common/SwtdGrip.h"
 #include "WindowSize.h"
 #include "PanelDialog.h"
 #include "StudioView.h"
@@ -157,6 +158,20 @@ namespace
 {
 juce::RangedAudioParameter *paramOf(Panel &p, int i) { return i >= 0 && i < NPARAM ? p.proc.param(i) : nullptr; }
 
+/* the parameter and every voice's that LINK makes follow it: what a control moves */
+std::vector<juce::RangedAudioParameter *> linkedTo(Panel &pn, int p)
+{
+    std::vector<juce::RangedAudioParameter *> v{paramOf(pn, p)};
+    if (p >= P_V1 && p < P_E1) {
+        const int voice = (p - P_V1) / NVP, k = (p - P_V1) % NVP;
+        if (k != VP_LINK)
+            for (int o = 0, mask = pn.proc.value(vp(voice, VP_LINK)); o < NVOICE; o++)
+                if (o != voice && ((mask >> o) & 1))
+                    v.push_back(paramOf(pn, vp(o, k)));
+    }
+    return v;
+}
+
 /* a value into the parameter, and into every voice that LINK makes follow it */
 void setLinked(Panel &pn, int p, int v)
 {
@@ -274,9 +289,13 @@ public:
             return;
         start = onTurn ? 0 : panel.proc.value(p);
         acc = 0.0f;
-        if (!onTurn)
-            panel.touch(p);
+        if (onTurn)
+            return;
+        panel.touch(p);
+        for (auto *q : linkedTo(panel, p))   /* (one gesture from the press to the release) */
+            grip.add(q);
     }
+    void mouseUp(const juce::MouseEvent &) override { grip.letGo(); }
     void mouseDrag(const juce::MouseEvent &e) override
     {
         if (e.mods.isPopupMenu())
@@ -306,16 +325,21 @@ public:
     }
     void mouseWheelMove(const juce::MouseEvent &, const juce::MouseWheelDetails &w) override
     {
-        int d = w.deltaY > 0 ? 1 : -1;
+        const int d = swtd::wheelSteps(this, w);
+        if (d == 0)
+            return;
         if (onTurn) {
             turns += (float)d;
             onTurn(d);
             return;
         }
+        for (auto *q : linkedTo(panel, p))
+            swtd::gestureTouch(this, q);
         setLinked(panel, p, juce::jlimit(PARAMS[p].lo, PARAMS[p].hi, panel.proc.value(p) + d));
     }
 
 private:
+    swtd::Grip grip;
     Panel &panel;
     int p;
     float r;
@@ -411,8 +435,11 @@ public:
         if (e.mods.isPopupMenu() && swtd::MidiLearn::showMenu(*this, e, paramOf(panel, p)))
             return;
         panel.touch(p);
+        for (auto *q : linkedTo(panel, p))
+            grip.add(q);
         set(e.position.y - CAPH * 0.5f, e.mods.isShiftDown());
     }
+    void mouseUp(const juce::MouseEvent &) override { grip.letGo(); }
     void mouseDrag(const juce::MouseEvent &e) override
     {
         if (!e.mods.isPopupMenu())
@@ -427,11 +454,16 @@ public:
     void mouseWheelMove(const juce::MouseEvent &, const juce::MouseWheelDetails &w) override
     {
         int p = which();
-        if (p >= 0)
-            setLinked(panel, p, juce::jlimit(PARAMS[p].lo, PARAMS[p].hi, panel.proc.value(p) + (w.deltaY > 0 ? 1 : -1)));
+        const int d = swtd::wheelSteps(this, w);
+        if (p < 0 || d == 0)
+            return;
+        for (auto *q : linkedTo(panel, p))
+            swtd::gestureTouch(this, q);
+        setLinked(panel, p, juce::jlimit(PARAMS[p].lo, PARAMS[p].hi, panel.proc.value(p) + d));
     }
 
 private:
+    swtd::Grip grip;
     void set(float y, bool fine)
     {
         int p = which();

@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MPL-2.0
  * Copyright (C) 2026 swtdr34mz */
 #include "StudioView.h"
+#include "../common/SwtdGrip.h"
 #include "PluginEditor.h"
 #include "GestureMenu.h"
 #include <cstddef>
@@ -117,7 +118,10 @@ struct Knob : juce::Component, SV::Live {
         if (e.mods.isPopupMenu() && swtd::MidiLearn::showMenu(*this, e, proc.param(p)))
             return;
         start = proc.value(p);
+        grip.take(proc.param(p));   /* (one gesture from the press to the release) */
     }
+    void mouseUp(const juce::MouseEvent &) override { grip.letGo(); }
+    swtd::Grip grip;
     void mouseDrag(const juce::MouseEvent &e) override
     {
         int p = which();
@@ -136,8 +140,11 @@ struct Knob : juce::Component, SV::Live {
     }
     void mouseWheelMove(const juce::MouseEvent &, const juce::MouseWheelDetails &w) override
     {
-        if (which() >= 0)
-            proc.setValue(which(), proc.value(which()) + (w.deltaY > 0 ? 1 : -1));
+        const int d = swtd::wheelSteps(this, w);
+        if (which() < 0 || d == 0)
+            return;
+        swtd::gestureTouch(this, proc.param(which()));
+        proc.setValue(which(), proc.value(which()) + d);
     }
 };
 
