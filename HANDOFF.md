@@ -27,6 +27,6 @@ headless im Programm-Menü ab (braucht einen Fenstermanager, war schon vorher so
 Kartenbild und -text neu.
 
 **Offen / nächste Schritte:**
-- Tom: Klang von DRAW/GESTURE/BOUNCE anhören (Windows-Testversion aus dem PR-Build).
+- swtdr34mz: Klang von DRAW/GESTURE/BOUNCE anhören (Windows-Testversion aus dem PR-Build).
 - MPE-Test mit der Osmose.
 - Tooltips später aus dem Manual erzeugen (bisher von Hand in `src/TipsText.h`).
