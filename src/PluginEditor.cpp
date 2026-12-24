@@ -8,6 +8,7 @@
 #include "GestureMenu.h"
 #include <BinaryData.h>
 #include <cmath>
+#include "../common/SwtdPicture.h"
 
 using namespace f5;
 using Panel = StbPanel;
@@ -1838,7 +1839,7 @@ void Panel::paintBackground(juce::Graphics &g0, float d)
         /* the maker's tag */
         int sz = 0;
         if (auto *data = BinaryData::getNamedResource("swtdr34mztag_png", sz)) {
-            auto tag = juce::ImageCache::getFromMemory(data, sz);
+            auto tag = swtd::soft(juce::ImageCache::getFromMemory(data, sz));
             if (tag.isValid()) {
                 float h = 16.0f, w = h * (float)tag.getWidth() / (float)tag.getHeight();
                 g.setOpacity(0.85f);

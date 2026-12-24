@@ -13,6 +13,7 @@
 #include "SwtdHelp.h"
 #include "TipsText.h"
 #include "Welcome.h"
+#include "../common/SwtdPicture.h"
 
 namespace stbui
 {
@@ -102,5 +103,6 @@ private:
     swtd::HelpButton help{"stablo9000"};
     std::unique_ptr<welcome::Card> welcomeCard;
     std::unique_ptr<StudioView> studio;
+    swtd::SoftWindow softWindow{*this};          /* Windows: drawn in software (SwtdPicture.h) */
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(StbEditor)
 };
