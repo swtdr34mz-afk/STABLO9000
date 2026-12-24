@@ -5,6 +5,7 @@ Discord post as they are; `[minor]` / `[major]` on a line for a bigger version s
 post), and leave VERSION alone. After the merge into main the release is made by itself (auto-release.yml).
 
 ## Unreleased
+- Windows: dragging the window's corner is smooth again. One picture is stretched, and drawn sharp the moment you stop. <!-- no-announce -->
 
 ## 1.4
 - Windows: the open window needs less CPU while knobs move, by automation or MIDI. It looks the same as before. <!-- no-announce -->
