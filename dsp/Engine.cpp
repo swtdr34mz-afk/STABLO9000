@@ -19,7 +19,7 @@ static void levels(float odd, float even, int m, float tilt, float *amp, int n, 
 
 Engine::Engine()
 {
-    programInit(prog);
+    { Program p; programInit(p); prog = p; };
     for (int i = 0; i < NPARAM; i++)
         pv[i] = prog.p[i];
     fre.assign(TBL, 0.0f);
@@ -78,7 +78,7 @@ void Engine::setProgram(const Program &p)
     morphJumped = false;
 }
 
-void Engine::setParam(int p, int v)
+void Engine::setParam(int p, float v)
 {
     if (p < 0 || p >= NPARAM)
         return;
@@ -98,7 +98,7 @@ void Engine::setParam(int p, int v)
                 }
     }
     pv[p] = v;
-    prog.p[p] = (int16_t)v;
+    prog.set(p, v);
 }
 
 void Engine::captureMorph(int which)
@@ -451,7 +451,7 @@ void Engine::noteOn(int note, float vel)
         loopRecord(note, (int)std::lround(vel * 127.0f), true);
     int ch = noteCh;
     int idx = -1;
-    switch (pv[P_ASSIGN]) {
+    switch ((int)pv[P_ASSIGN]) {
     case AS_CHANNEL:
         if (ch < 1 || ch > NVOICE)
             return;
@@ -673,7 +673,7 @@ void Engine::physics(float dt)
     static const float DIV[7] = {16.0f, 8.0f, 4.0f, 2.0f, 1.0f, 0.5f, 0.25f};
     static const float OFX[NBALL] = {0.0f, 0.5f, 0.25f, 0.75f, 0.125f}, OFY[NBALL] = {0.25f, 0.0f, 0.75f, 0.5f, 0.625f};
     static const float YR[NBALL] = {2.0f, 1.0f, 2.0f, 4.0f, 1.0f};
-    const float div = DIV[std::min(6, pv[P_PHYS_SPEED] * 7 / 128)];
+    const float div = DIV[std::min(6, (int)(pv[P_PHYS_SPEED] * 7 / 128))];
     if (sync)
         speed = 250.0f / std::max(0.01f, div * 60.0f / bpm);   /* (the wave offsets keep their pace) */
     for (int b = 0; b < NBALL; b++) {

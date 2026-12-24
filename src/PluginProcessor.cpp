@@ -287,6 +287,7 @@ bool StbProcessor::isBusesLayoutSupported(const BusesLayout &layouts) const
 
 void StbProcessor::prepareToPlay(double sampleRate, int)
 {
+    glide.prepare(sampleRate, params);
     uiMidi.reset(sampleRate);
     engine.prepare(sampleRate);
     if (!warmedUp) {                             /* (the first start only: as a hardware synth switched on cold) */
@@ -403,18 +404,22 @@ void StbProcessor::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiBuff
             pendingSet.store(true);                              /* busy: the next block */
         else {
             engine.setProgram(p);
-            for (int i = 0; i < NPARAM; i++)
+            for (int i = 0; i < NPARAM; i++) {
                 sent[i] = p.p[i];
+                glide.to(i, (float)p.p[i], true);      /* (a whole program: no gliding) */
+            }
         }
     }
     /* the parameters, when they change */
     for (int i = 0; i < NPARAM; i++) {
         int v = (int)std::lround(params[i]->convertFrom0to1(params[i]->getValue()));
         if (v != sent[i]) {
-            engine.setParam(i, v);
+            if (!glide.to(i, (float)v))
+                engine.setParam(i, (float)v);
             sent[i] = (int16_t)v;
         }
     }
+    glide.settle([&](int i, float v) { engine.setParam(i, v); });
     transpose = (int)std::lround(apvts.getRawParameterValue("transpose")->load());
     engine.setQuality(apvts.getRawParameterValue("quality")->load() > 0.5f ? 1 : 0);
     if (apvts.getRawParameterValue("warmup")->load() < 0.5f)
@@ -473,16 +478,20 @@ void StbProcessor::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiBuff
     uiMidi.removeNextBlockOfMessages(midi, n);
 
     int done = 0;
+    auto render = [&](int from, int len) {
+        glide.render(len, [&](int i, float v) { engine.setParam(i, v); },
+                     [&](int at, int k) { engine.render(L + from + at, R + from + at, k); });
+    };
     for (const auto meta : midi) {
         int at = juce::jlimit(0, n, meta.samplePosition);
         if (at > done) {
-            engine.render(L + done, R + done, at - done);
+            render(done, at - done);
             done = at;
         }
         handleMidi(meta.getMessage());
     }
     if (n > done)
-        engine.render(L + done, R + done, n - done);
+        render(done, n - done);
 
     /* for the editor: the scope (mono), from the newest rising zero crossing that leaves SCOPE_N samples after it */
     {

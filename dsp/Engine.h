@@ -18,6 +18,23 @@ constexpr int NOSC = NVOICE, CH = 32;
 constexpr int TBL = 2048, TBLMASK = TBL - 1;
 constexpr int LOOP_MAX = 3000;
 
+/* the program as it sounds: a knob on its way (swtd::Glide) is between two steps. (Program's own p: whole numbers) */
+struct Live : Program {
+    float p[NPARAM];
+    Live &operator=(const Program &o)
+    {
+        static_cast<Program &>(*this) = o;
+        for (int i = 0; i < NPARAM; i++)
+            p[i] = o.p[i];
+        return *this;
+    }
+    void set(int i, float v)
+    {
+        p[i] = v;
+        Program::p[i] = (int16_t)(v < 0.0f ? v - 0.5f : v + 0.5f);
+    }
+};
+
 class Engine
 {
 public:
@@ -25,7 +42,7 @@ public:
     void prepare(double sampleRate);
     void setProgram(const Program &p);
     const Program &program() const { return prog; }
-    void setParam(int p, int v);
+    void setParam(int p, float v);
     void setQuality(int) {}
     void startWarmUp() {}
     void stopWarmUp() {}
@@ -123,9 +140,9 @@ private:
         int sparkH = 0;
     };
     Voice V[NOSC];
-    Program prog;
+    Live prog;
     float sr = 48000.0f;
-    int pv[NPARAM] = {};
+    float pv[NPARAM] = {};
 
     /* the parameters as heard (after morph, lock and the balls) */
     float eff[NVOICE][6] = {};
